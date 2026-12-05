@@ -3,6 +3,7 @@
 namespace Bayfront\HttpRequest;
 
 use Bayfront\ArrayHelpers\Arr;
+use JsonException;
 
 class Request
 {
@@ -170,7 +171,7 @@ class Request
 
             if (function_exists('getallheaders')) {
 
-                self::$headers = array_change_key_case(getallheaders(), CASE_LOWER);
+                self::$headers = array_change_key_case(getallheaders());
 
             } else { // Build from $_SERVER (CLI, FPM, etc.)
 
@@ -411,7 +412,7 @@ class Request
      * @param bool $assoc (Return objects as associative arrays)
      * @param bool $throw (Throw a JsonException on invalid JSON instead of returning NULL)
      * @return mixed
-     * @throws \JsonException
+     * @throws JsonException
      */
     public static function getJson(bool $assoc = true, bool $throw = false): mixed
     {
@@ -464,6 +465,8 @@ class Request
 
     private static array $trusted_proxies = [];
     private static array $allowed_hosts = [];
+    private static bool $ignore_private_ips = false;
+    private static array $ip_headers = ['HTTP_X_FORWARDED_FOR'];
 
     /**
      * Sets the proxies (exact IPs or CIDR ranges) whose forwarded headers are trusted.
@@ -568,15 +571,219 @@ class Request
     private static function isFromTrustedProxy(): bool
     {
 
+        if (empty(self::$trusted_proxies)) {
+            return false;
+        }
+
         $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
 
-        return !empty(self::$trusted_proxies) && is_string($remote) && self::isTrustedProxy($remote);
+        $remote = is_string($remote) ? self::normalizeIp($remote) : NULL;
+
+        return NULL !== $remote && self::isTrustedProxy($remote);
 
     }
 
     /**
+     * Normalizes an IP address, removing any brackets or port and converting
+     * IPv4-mapped IPv6 addresses to IPv4. Returns NULL if invalid.
+     *
+     * @param string $ip
+     * @return string|null
+     */
+    private static function normalizeIp(string $ip): ?string
+    {
+
+        $ip = trim($ip);
+
+        if (preg_match('/^\[(.+)](?::\d+)?$/', $ip, $m)) {
+            $ip = $m[1];
+        } else if (preg_match('/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/', $ip, $m)) {
+            $ip = $m[1];
+        }
+
+        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+            return NULL;
+        }
+
+        $bin = inet_pton($ip);
+
+        if (false === $bin) {
+            return NULL;
+        }
+
+        if (strlen($bin) === 16 && str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+            $bin = substr($bin, 12);
+        }
+
+        return inet_ntop($bin);
+
+    }
+
+    /**
+     * Sets whether private and reserved IP addresses found in forwarded headers are skipped.
+     *
+     * Useful when the proxy chain is not fully listed in the trusted proxies.
+     * Do not enable for applications used on an internal network.
+     *
+     * @param bool $ignore
+     * @return void
+     */
+    public static function setIgnorePrivateIps(bool $ignore): void
+    {
+        self::$ignore_private_ips = $ignore;
+    }
+
+    /**
+     * Sets the headers (from a trusted proxy) used to detect the client IP, in order of priority.
+     *
+     * Accepts header names (e.g. "CF-Connecting-IP") or $_SERVER keys (e.g. "HTTP_CF_CONNECTING_IP").
+     * Include "Forwarded" to parse the RFC 7239 header, which is also then preferred for the
+     * protocol and host.
+     *
+     * @param array $headers
+     * @return void
+     */
+    public static function setIpHeaders(array $headers): void
+    {
+
+        self::$ip_headers = array_values(array_unique(array_map(function ($header) {
+
+            $header = strtoupper(str_replace('-', '_', trim((string)$header)));
+
+            return str_starts_with($header, 'HTTP_') ? $header : 'HTTP_' . $header;
+
+        }, $headers)));
+
+    }
+
+    /**
+     * Splits a string on a delimiter, ignoring delimiters inside double quotes.
+     *
+     * @param string $string
+     * @param string $delimiter
+     * @return array
+     */
+    private static function splitUnquoted(string $string, string $delimiter): array
+    {
+
+        $parts = [];
+        $current = '';
+        $quoted = false;
+        $escaped = false;
+
+        foreach (str_split($string) as $char) {
+
+            if ($escaped) {
+                $escaped = false;
+            } else if ($char === '\\' && $quoted) {
+                $escaped = true;
+            } else if ($char === '"') {
+                $quoted = !$quoted;
+            } else if ($char === $delimiter && !$quoted) {
+                $parts[] = $current;
+                $current = '';
+                continue;
+            }
+
+            $current .= $char;
+
+        }
+
+        $parts[] = $current;
+
+        return $parts;
+
+    }
+
+    /**
+     * Parses an RFC 7239 Forwarded header into a list of elements,
+     * each an array of lowercase parameter names to values.
+     *
+     * @param string $value
+     * @return array
+     */
+    private static function parseForwarded(string $value): array
+    {
+
+        $elements = [];
+
+        foreach (self::splitUnquoted($value, ',') as $element) {
+
+            $params = [];
+
+            foreach (self::splitUnquoted($element, ';') as $pair) {
+
+                $pair = explode('=', $pair, 2);
+
+                if (count($pair) !== 2) {
+                    continue;
+                }
+
+                $val = trim($pair[1]);
+
+                if (strlen($val) >= 2 && str_starts_with($val, '"') && str_ends_with($val, '"')) {
+                    $val = stripslashes(substr($val, 1, -1));
+                }
+
+                $params[strtolower(trim($pair[0]))] = $val;
+
+            }
+
+            if (!empty($params)) {
+                $elements[] = $params;
+            }
+
+        }
+
+        return $elements;
+
+    }
+
+    /**
+     * Returns the original client's forwarded value (first hop) from the Forwarded header
+     * (if enabled via setIpHeaders) or the legacy X-Forwarded-* header.
+     *
+     * @param string $param (Forwarded parameter name)
+     * @param string $legacy_key ($_SERVER key of the legacy header)
+     * @return string|null
+     */
+    private static function getForwardedValue(string $param, string $legacy_key): ?string
+    {
+
+        if (in_array('HTTP_FORWARDED', self::$ip_headers, true)
+            && is_string($_SERVER['HTTP_FORWARDED'] ?? NULL)) {
+
+            foreach (self::parseForwarded($_SERVER['HTTP_FORWARDED']) as $element) {
+
+                if (isset($element[$param]) && '' !== $element[$param]) {
+                    return $element[$param];
+                }
+
+            }
+
+        }
+
+        $value = $_SERVER[$legacy_key] ?? NULL;
+
+        if (!is_string($value)) {
+            return NULL;
+        }
+
+        $value = trim(explode(',', $value)[0]);
+
+        return '' === $value ? NULL : $value;
+
+    }
+
+    /**
+     * Maximum number of forwarded addresses evaluated (counted from the right).
+     */
+    private const int MAX_FORWARDED_HOPS = 10;
+
+    /**
      * Returns the most probable IP of client with optional default value.
      *
+     * The address is normalized (no port, IPv4-mapped IPv6 converted to IPv4).
      * Forwarded headers are only used when the connection is from a trusted proxy.
      *
      * @param string $default (Default IP address to return if none detected)
@@ -585,13 +792,13 @@ class Request
     public static function getIp(string $default = ''): string
     {
 
-        $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
-
         $ip = NULL;
 
         if (self::isFromTrustedProxy()) {
 
-            foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_CLIENT_IP', 'HTTP_X_CLUSTER_CLIENT_IP', 'HTTP_FORWARDED_FOR'] as $key) {
+            $flags = self::$ignore_private_ips ? FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE : 0;
+
+            foreach (self::$ip_headers as $key) {
 
                 $value = $_SERVER[$key] ?? NULL;
 
@@ -599,13 +806,35 @@ class Request
                     continue;
                 }
 
+                if ($key === 'HTTP_FORWARDED') {
+
+                    $candidates = [];
+
+                    foreach (self::parseForwarded($value) as $element) {
+
+                        if (isset($element['for'])) {
+                            $candidates[] = $element['for'];
+                        }
+
+                    }
+
+                } else {
+
+                    $candidates = explode(',', $value);
+
+                }
+
                 // Walk from the right, skipping trusted proxies
 
-                foreach (array_reverse(explode(',', $value)) as $candidate) {
+                $chain = array_slice($candidates, -self::MAX_FORWARDED_HOPS);
 
-                    $candidate = trim($candidate);
+                foreach (array_reverse($chain) as $candidate) {
 
-                    if (!filter_var($candidate, FILTER_VALIDATE_IP) || self::isTrustedProxy($candidate)) {
+                    $candidate = self::normalizeIp($candidate);
+
+                    if (NULL === $candidate
+                        || self::isTrustedProxy($candidate)
+                        || !filter_var($candidate, FILTER_VALIDATE_IP, $flags)) {
                         continue;
                     }
 
@@ -618,19 +847,34 @@ class Request
 
         }
 
-        if (NULL === $ip && is_string($remote) && filter_var($remote, FILTER_VALIDATE_IP)) {
-            $ip = $remote;
-        }
-
         if (NULL === $ip) {
-            return $default;
+
+            $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
+
+            $ip = is_string($remote) ? self::normalizeIp($remote) : NULL;
+
         }
 
-        if ($ip == '::1') { // Localhost will return ::1
-            return 'localhost';
+        return $ip ?? $default;
+
+    }
+
+    /**
+     * Is the IP address a loopback address (127.0.0.0/8 or ::1).
+     *
+     * @param string|null $ip (Defaults to the client's IP address)
+     * @return bool
+     */
+    public static function isLocalhost(?string $ip = NULL): bool
+    {
+
+        $ip = NULL === $ip ? self::getIp() : self::normalizeIp($ip);
+
+        if (NULL === $ip || '' === $ip) {
+            return false;
         }
 
-        return $ip;
+        return self::ipMatches($ip, '127.0.0.0/8') || self::ipMatches($ip, '::1');
 
     }
 
@@ -678,7 +922,13 @@ class Request
     public static function getHost(): string
     {
 
-        $host = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '';
+        $host = NULL;
+
+        if (self::isFromTrustedProxy()) {
+            $host = self::getForwardedValue('host', 'HTTP_X_FORWARDED_HOST');
+        }
+
+        $host ??= $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '';
 
         if (!is_string($host)) {
             return '';
@@ -714,9 +964,7 @@ class Request
 
         if (self::isFromTrustedProxy()) {
 
-            $proto = $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '';
-
-            return is_string($proto) && strtolower(trim(explode(',', $proto)[0])) === 'https';
+            return strtolower(self::getForwardedValue('proto', 'HTTP_X_FORWARDED_PROTO') ?? '') === 'https';
 
         }
 

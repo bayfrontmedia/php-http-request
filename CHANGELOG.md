@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `getAllowedHosts`
   - `setAllowedHosts`
   - `getJson`
+  - `setIpHeaders`
+  - `isLocalhost`
+  - `setIgnorePrivateIps`
 - Header fallback built from `$_SERVER` when `getallheaders()` is unavailable
 
 ### Changed
@@ -29,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated minimum PHP version to 8.4
 - `getIp` and `isHttps` no longer trust forwarded headers unless `REMOTE_ADDR` is a trusted proxy
 - `isHttps` no longer assumes port 443 is HTTPS
+- `getIp` returns a normalized address (no port, IPv4-mapped IPv6 converted) and no longer returns `localhost` for `::1`; use `isLocalhost`
+- `getIp` only reads `X-Forwarded-For` by default (no longer `Client-IP`, `X-Cluster-Client-IP` or `Forwarded-For`); use `setIpHeaders` to change
+- `getHost` honors `X-Forwarded-Host` from trusted proxies
+- `getIp` evaluates at most the last 10 forwarded addresses
 - `isCli` relies on `php_sapi_name()` only
 - `getRequest` uses the original `QUERY_STRING`
 - Header names are case-insensitive, and headers and body are cached

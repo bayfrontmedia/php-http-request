@@ -70,7 +70,10 @@ composer require bayfrontmedia/php-http-request
 - [setTrustedProxies](#settrustedproxies)
 - [setAllowedHosts](#setallowedhosts)
 - [getHost](#gethost)
+- [setIpHeaders](#setipheaders)
+- [setIgnorePrivateIps](#setignoreprivateips)
 - [getIp](#getip)
+- [isLocalhost](#islocalhost)
 - [isCli](#iscli)
 - [isJson](#isjson)
 - [wantsJson](#wantsjson)
@@ -865,7 +868,7 @@ Request::setAllowedHosts(['example.com', 'www.example.com']);
 
 **Description:**
 
-Returns the request host, validated against the allowed hosts (if set). Falls back to `SERVER_NAME` when no `Host` header exists.
+Returns the request host, validated against the allowed hosts (if set). Behind a [trusted proxy](#settrustedproxies), `X-Forwarded-Host` (or `Forwarded`, if enabled via [setIpHeaders](#setipheaders)) is used. Falls back to `SERVER_NAME` when no `Host` header exists.
 
 **Parameters:**
 
@@ -885,13 +888,67 @@ echo Request::getHost();
 
 <hr />
 
+### setIpHeaders
+
+**Description:**
+
+Sets the headers, in order of priority, used by [getIp](#getip) to detect the client IP address. Headers are only used when the connection is from a [trusted proxy](#settrustedproxies).
+
+Defaults to `X-Forwarded-For`. Including `Forwarded` (RFC 7239) parses its `for` values, and also makes it preferred over `X-Forwarded-Proto` and `X-Forwarded-Host` for [isHttps](#ishttps) and [getHost](#gethost).
+
+**Parameters:**
+
+- `$headers` (array): Header names (e.g. `CF-Connecting-IP`) or `$_SERVER` keys (e.g. `HTTP_CF_CONNECTING_IP`)
+
+**Returns:**
+
+- (void)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+Request::setIpHeaders(['Forwarded', 'X-Forwarded-For']);
+```
+
+<hr />
+
+### setIgnorePrivateIps
+
+**Description:**
+
+Sets whether private and reserved IP addresses found in forwarded headers are skipped by [getIp](#getip). Defaults to `false`.
+
+Useful when the proxy chain is not fully listed in the [trusted proxies](#settrustedproxies). Do not enable for applications used on an internal network.
+
+**Parameters:**
+
+- `$ignore` (bool)
+
+**Returns:**
+
+- (void)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+Request::setIgnorePrivateIps(true);
+```
+
+<hr />
+
 ### getIp
 
 **Description:**
 
 Returns the most probable IP of client with optional default value.
 
-Forwarded headers are only used when the connection is from a [trusted proxy](#settrustedproxies).
+The address is normalized: any port or brackets are removed, and IPv4-mapped IPv6 addresses are converted to IPv4. Loopback addresses are returned as-is (e.g. `::1`); use [isLocalhost](#islocalhost) to detect them. At most the last 10 addresses of a forwarded chain are evaluated.
+
+Forwarded headers (see [setIpHeaders](#setipheaders)) are only used when the connection is from a [trusted proxy](#settrustedproxies).
 
 **Parameters:**
 
@@ -907,6 +964,32 @@ Forwarded headers are only used when the connection is from a [trusted proxy](#s
 use Bayfront\HttpRequest\Request;
 
 echo Request::getIp();
+```
+
+<hr />
+
+### isLocalhost
+
+**Description:**
+
+Is the IP address a loopback address (`127.0.0.0/8` or `::1`).
+
+**Parameters:**
+
+- `$ip = null` (string|null): Defaults to the client's IP address
+
+**Returns:**
+
+- (bool)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+if (Request::isLocalhost()) {
+    // Do something
+}
 ```
 
 <hr />
@@ -995,7 +1078,7 @@ if (Request::wantsJson()) {
 
 Is connection HTTPS.
 
-`X-Forwarded-Proto` is only used when the connection is from a [trusted proxy](#settrustedproxies).
+`X-Forwarded-Proto` (or `Forwarded`, if enabled via [setIpHeaders](#setipheaders)) is only used when the connection is from a [trusted proxy](#settrustedproxies).
 
 **Parameters:**
 
