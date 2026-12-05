@@ -159,15 +159,35 @@ class Request
     private static ?array $headers = NULL;
 
     /**
-     * Returns request headers with lowercase keys, or NULL if unavailable.
+     * Returns request headers with lowercase keys.
      *
-     * @return array|null
+     * @return array
      */
-    private static function getHeaders(): ?array
+    private static function getHeaders(): array
     {
 
-        if (NULL === self::$headers && function_exists('getallheaders')) {
-            self::$headers = array_change_key_case(getallheaders(), CASE_LOWER);
+        if (NULL === self::$headers) {
+
+            if (function_exists('getallheaders')) {
+
+                self::$headers = array_change_key_case(getallheaders(), CASE_LOWER);
+
+            } else { // Build from $_SERVER (CLI, FPM, etc.)
+
+                self::$headers = [];
+
+                foreach ($_SERVER as $name => $value) {
+
+                    if (str_starts_with($name, 'HTTP_')) {
+                        self::$headers[str_replace('_', '-', strtolower(substr($name, 5)))] = $value;
+                    } else if ($name === 'CONTENT_TYPE' || $name === 'CONTENT_LENGTH') {
+                        self::$headers[str_replace('_', '-', strtolower($name))] = $value;
+                    }
+
+                }
+
+            }
+
         }
 
         return self::$headers;
@@ -385,6 +405,31 @@ class Request
         return '' !== self::getBody();
     }
 
+    /**
+     * Returns the decoded JSON content body of a request.
+     *
+     * @param bool $assoc (Return objects as associative arrays)
+     * @param bool $throw (Throw a JsonException on invalid JSON instead of returning NULL)
+     * @return mixed
+     * @throws \JsonException
+     */
+    public static function getJson(bool $assoc = true, bool $throw = false): mixed
+    {
+
+        $body = self::getBody();
+
+        if ('' === $body) {
+            return NULL;
+        }
+
+        if ($throw) {
+            return json_decode($body, $assoc, 512, JSON_THROW_ON_ERROR);
+        }
+
+        return json_decode($body, $assoc);
+
+    }
+
     /*
      * |--------------------------------------------------------------------------
      * | Specific values
@@ -411,8 +456,128 @@ class Request
         return self::getServer('HTTP_REFERER');
     }
 
+    /*
+     * |--------------------------------------------------------------------------
+     * | Trusted proxies and hosts
+     * |--------------------------------------------------------------------------
+     */
+
+    private static array $trusted_proxies = [];
+    private static array $allowed_hosts = [];
+
+    /**
+     * Sets the proxies (exact IPs or CIDR ranges) whose forwarded headers are trusted.
+     *
+     * Forwarded headers (X-Forwarded-For, X-Forwarded-Proto, etc.) are only honored
+     * when REMOTE_ADDR matches one of these. Use "*" to trust all proxies.
+     *
+     * @param array $proxies
+     * @return void
+     */
+    public static function setTrustedProxies(array $proxies): void
+    {
+        self::$trusted_proxies = array_values($proxies);
+    }
+
+    /**
+     * Sets the allowed hostnames (without port). When set, a Host header not in this list
+     * is ignored and the first allowed host is used instead.
+     *
+     * @param array $hosts
+     * @return void
+     */
+    public static function setAllowedHosts(array $hosts): void
+    {
+        self::$allowed_hosts = array_map('strtolower', array_values($hosts));
+    }
+
+    /**
+     * Does the IP address match an exact IP or CIDR range.
+     *
+     * @param string $ip
+     * @param string $range
+     * @return bool
+     */
+    private static function ipMatches(string $ip, string $range): bool
+    {
+
+        if ($range === '*') {
+            return true;
+        }
+
+        [$subnet, $bits] = array_pad(explode('/', $range, 2), 2, NULL);
+
+        $ip_bin = @inet_pton($ip);
+        $subnet_bin = @inet_pton($subnet);
+
+        if (false === $ip_bin || false === $subnet_bin || strlen($ip_bin) !== strlen($subnet_bin)) {
+            return false;
+        }
+
+        $max = strlen($ip_bin) * 8;
+        $bits = NULL === $bits ? $max : (int)$bits;
+
+        if ($bits < 0 || $bits > $max) {
+            return false;
+        }
+
+        $bytes = intdiv($bits, 8);
+
+        if (substr($ip_bin, 0, $bytes) !== substr($subnet_bin, 0, $bytes)) {
+            return false;
+        }
+
+        $remainder = $bits % 8;
+
+        if ($remainder === 0) {
+            return true;
+        }
+
+        $mask = (0xFF << (8 - $remainder)) & 0xFF;
+
+        return (ord($ip_bin[$bytes]) & $mask) === (ord($subnet_bin[$bytes]) & $mask);
+
+    }
+
+    /**
+     * Is the IP address one of the trusted proxies.
+     *
+     * @param string $ip
+     * @return bool
+     */
+    private static function isTrustedProxy(string $ip): bool
+    {
+
+        foreach (self::$trusted_proxies as $range) {
+
+            if (self::ipMatches($ip, (string)$range)) {
+                return true;
+            }
+
+        }
+
+        return false;
+
+    }
+
+    /**
+     * Is the direct connection from a trusted proxy.
+     *
+     * @return bool
+     */
+    private static function isFromTrustedProxy(): bool
+    {
+
+        $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
+
+        return !empty(self::$trusted_proxies) && is_string($remote) && self::isTrustedProxy($remote);
+
+    }
+
     /**
      * Returns the most probable IP of client with optional default value.
+     *
+     * Forwarded headers are only used when the connection is from a trusted proxy.
      *
      * @param string $default (Default IP address to return if none detected)
      * @return string
@@ -420,37 +585,32 @@ class Request
     public static function getIp(string $default = ''): string
     {
 
-        $ip_keys = [
-            'HTTP_CLIENT_IP',
-            'HTTP_X_FORWARDED_FOR',
-            'HTTP_X_FORWARDED',
-            'HTTP_X_CLUSTER_CLIENT_IP',
-            'HTTP_FORWARDED_FOR',
-            'HTTP_FORWARDED',
-            'REMOTE_ADDR'
-        ];
+        $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
 
-        foreach ($ip_keys as $key) {
+        $ip = NULL;
 
-            $value = $_SERVER[$key] ?? NULL;
+        if (self::isFromTrustedProxy()) {
 
-            if (is_string($value)) {
+            foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_CLIENT_IP', 'HTTP_X_CLUSTER_CLIENT_IP', 'HTTP_FORWARDED_FOR'] as $key) {
 
-                foreach (explode(',', $value) as $ip) {
+                $value = $_SERVER[$key] ?? NULL;
 
-                    $ip = trim($ip);
+                if (!is_string($value)) {
+                    continue;
+                }
 
-                    if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                // Walk from the right, skipping trusted proxies
 
-                        if ($ip == '::1') { // Localhost will return ::1
+                foreach (array_reverse(explode(',', $value)) as $candidate) {
 
-                            return 'localhost';
+                    $candidate = trim($candidate);
 
-                        }
-
-                        return $ip;
-
+                    if (!filter_var($candidate, FILTER_VALIDATE_IP) || self::isTrustedProxy($candidate)) {
+                        continue;
                     }
+
+                    $ip = $candidate;
+                    break 2;
 
                 }
 
@@ -458,7 +618,19 @@ class Request
 
         }
 
-        return $default;
+        if (NULL === $ip && is_string($remote) && filter_var($remote, FILTER_VALIDATE_IP)) {
+            $ip = $remote;
+        }
+
+        if (NULL === $ip) {
+            return $default;
+        }
+
+        if ($ip == '::1') { // Localhost will return ::1
+            return 'localhost';
+        }
+
+        return $ip;
 
     }
 
@@ -499,6 +671,34 @@ class Request
     }
 
     /**
+     * Returns the request host, validated against allowed hosts (if set).
+     *
+     * @return string
+     */
+    public static function getHost(): string
+    {
+
+        $host = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '';
+
+        if (!is_string($host)) {
+            return '';
+        }
+
+        if (empty(self::$allowed_hosts)) {
+            return $host;
+        }
+
+        $name = strtolower(preg_replace('/:\d+$/', '', $host));
+
+        if (in_array($name, self::$allowed_hosts, true)) {
+            return $host;
+        }
+
+        return self::$allowed_hosts[0];
+
+    }
+
+    /**
      * Is connection HTTPS.
      *
      * @return bool
@@ -506,10 +706,18 @@ class Request
     public static function isHttps(): bool
     {
 
-        if (self::getServer('HTTPS') == 'on'
-            || self::getServer('SERVER_PORT') == 443
-            || self::getServer('HTTP_X_FORWARDED_PROTO') == 'https') {
+        $https = $_SERVER['HTTPS'] ?? '';
+
+        if (is_string($https) && '' !== $https && strtolower($https) !== 'off') {
             return true;
+        }
+
+        if (self::isFromTrustedProxy()) {
+
+            $proto = $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '';
+
+            return is_string($proto) && strtolower(trim(explode(',', $proto)[0])) === 'https';
+
         }
 
         return false;
@@ -569,7 +777,7 @@ class Request
 
         // Host
 
-        $return[self::PART_HOST] = self::getServer('HTTP_HOST', '');
+        $return[self::PART_HOST] = self::getHost();
 
         // Path
 

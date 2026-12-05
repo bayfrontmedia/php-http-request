@@ -15,9 +15,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.0.0] - Upcoming
 
+### Added
+
+- Added new methods:
+  - `setTrustedProxies`
+  - `getAllowedHosts`
+  - `setAllowedHosts`
+  - `getJson`
+- Header fallback built from `$_SERVER` when `getallheaders()` is unavailable
+
 ### Changed
 
 - Updated minimum PHP version to 8.4
+- `getIp` and `isHttps` no longer trust forwarded headers unless `REMOTE_ADDR` is a trusted proxy
+- `isHttps` no longer assumes port 443 is HTTPS
+- `isCli` relies on `php_sapi_name()` only
+- `getRequest` uses the original `QUERY_STRING`
+- Header names are case-insensitive, and headers and body are cached
+- `has*` methods now report falsy values such as `"0"` as present
+- `isJson` and `wantsJson` no longer throw a `TypeError` when headers are missing
+- `getBody` no longer throws when the stream cannot be read
 - All `has*()` methods now check for non-null rather than truthiness
   A value of `0` or `false` will now return `true` for `has*()` methods, as these are valid values
 - Header lookups are now case-insensitive

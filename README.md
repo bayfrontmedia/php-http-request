@@ -61,11 +61,15 @@ composer require bayfrontmedia/php-http-request
 - [hasHeader](#hasheader)
 - [getBody](#getbody)
 - [hasBody](#hasbody)
+- [getJson](#getjson)
 
 **Specific values**
 
 - [getUserAgent](#getuseragent)
 - [getReferer](#getreferer)
+- [setTrustedProxies](#settrustedproxies)
+- [setAllowedHosts](#setallowedhosts)
+- [getHost](#gethost)
 - [getIp](#getip)
 - [isCli](#iscli)
 - [isJson](#isjson)
@@ -726,6 +730,37 @@ if (Request::hasBody()) {
 
 <hr />
 
+### getJson
+
+**Description:**
+
+Returns the decoded JSON content body of a request, or `NULL` if the body is empty or invalid (unless `$throw` is `true`).
+
+**Parameters:**
+
+- `$assoc = true` (bool): Return objects as associative arrays
+- `$throw = false` (bool): Throw a `JsonException` on invalid JSON
+
+**Returns:**
+
+- (mixed)
+
+**Throws:**
+
+- `JsonException`
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+if (Request::isJson()) {
+    $data = Request::getJson();
+}
+```
+
+<hr />
+
 ### getUserAgent
 
 **Description:**
@@ -774,11 +809,89 @@ echo Request::getReferer();
 
 <hr />
 
+### setTrustedProxies
+
+**Description:**
+
+Sets the proxies whose forwarded headers (`X-Forwarded-For`, `X-Forwarded-Proto`, etc.) are trusted.
+
+Forwarded headers are only honored by [getIp](#getip) and [isHttps](#ishttps) when `REMOTE_ADDR` matches one of these. Otherwise, `REMOTE_ADDR` and `HTTPS` are used. If your application is behind a load balancer or reverse proxy, this must be set.
+
+**Parameters:**
+
+- `$proxies` (array): Exact IP addresses or CIDR ranges (IPv4 or IPv6). Use `*` to trust all proxies
+
+**Returns:**
+
+- (void)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+Request::setTrustedProxies(['10.0.0.0/8', '192.168.1.5']);
+```
+
+<hr />
+
+### setAllowedHosts
+
+**Description:**
+
+Sets the allowed hostnames (without port) to protect against host header injection.
+
+When set, a `Host` header not in this list is ignored and the first allowed host is used by [getHost](#gethost), [getRequest](#getrequest) and [getUrl](#geturl).
+
+**Parameters:**
+
+- `$hosts` (array)
+
+**Returns:**
+
+- (void)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+Request::setAllowedHosts(['example.com', 'www.example.com']);
+```
+
+<hr />
+
+### getHost
+
+**Description:**
+
+Returns the request host, validated against the allowed hosts (if set). Falls back to `SERVER_NAME` when no `Host` header exists.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (string)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+echo Request::getHost();
+```
+
+<hr />
+
 ### getIp
 
 **Description:**
 
 Returns the most probable IP of client with optional default value.
+
+Forwarded headers are only used when the connection is from a [trusted proxy](#settrustedproxies).
 
 **Parameters:**
 
@@ -881,6 +994,8 @@ if (Request::wantsJson()) {
 **Description:**
 
 Is connection HTTPS.
+
+`X-Forwarded-Proto` is only used when the connection is from a [trusted proxy](#settrustedproxies).
 
 **Parameters:**
 
