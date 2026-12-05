@@ -164,7 +164,7 @@ class Request
      * @param mixed $default
      * @return mixed
      */
-    private static function _getType(string $type, ?string $key = NULL, mixed $default = NULL): mixed
+    private static function getType(string $type, ?string $key = NULL, mixed $default = NULL): mixed
     {
 
         // -------------------- Get correct type --------------------
@@ -252,7 +252,7 @@ class Request
      */
     public static function getFile(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType(self::TYPE_FILE, $key, $default);
+        return self::getType(self::TYPE_FILE, $key, $default);
     }
 
     /**
@@ -275,7 +275,7 @@ class Request
      */
     public static function getQuery(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType(self::TYPE_GET, $key, $default);
+        return self::getType(self::TYPE_GET, $key, $default);
     }
 
     /**
@@ -298,7 +298,7 @@ class Request
      */
     public static function getPost(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType(self::TYPE_POST, $key, $default);
+        return self::getType(self::TYPE_POST, $key, $default);
     }
 
     /**
@@ -321,7 +321,7 @@ class Request
      */
     public static function getServer(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType(self::TYPE_SERVER, $key, $default);
+        return self::getType(self::TYPE_SERVER, $key, $default);
     }
 
     /**
@@ -344,7 +344,7 @@ class Request
      */
     public static function getCookie(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType(self::TYPE_COOKIE, $key, $default);
+        return self::getType(self::TYPE_COOKIE, $key, $default);
     }
 
     /**
@@ -367,7 +367,7 @@ class Request
      */
     public static function getHeader(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType(self::TYPE_HEADER, $key, $default);
+        return self::getType(self::TYPE_HEADER, $key, $default);
     }
 
     /**
