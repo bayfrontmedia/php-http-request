@@ -18,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Updated minimum PHP version to 8.4
+- All `has*()` methods now check for non-null rather than truthiness
+  A value of `0` or `false` will now return `true` for `has*()` methods, as these are valid values
+- Header lookups are now case-insensitive
+- Headers are now read once and cached in a static variable to improve performance
+- Methods `isJson()` and `wantsJson()` now cast the header to a string, so they no longer throw a `TypeError`
+  when the header is missing
+- Method `getBody()` now reads `php://input` once, caches it, and returns `''` on failure
+- Method `getRequest()` query string now comes from `QUERY_STRING` server variable, rather than `REQUEST_URI`, 
+  so it isn't re-encoded or reordered
+- Method `isCli()` now relies only on `php_sapi_name()`
+- Method `getIp()` now reads `$_SERVER` keys directly instead of copying the entire array
+- Method `getType()` now uses a `match`, replacing the redundant `isset` checks
 
 ## [3.1.2] - 2024.12.25
 

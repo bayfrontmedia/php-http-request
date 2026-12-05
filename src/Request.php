@@ -156,6 +156,24 @@ class Request
     private const string TYPE_SERVER = 'SERVER';
     private const string TYPE_HEADER = 'HEADER';
 
+    private static ?array $headers = NULL;
+
+    /**
+     * Returns request headers with lowercase keys, or NULL if unavailable.
+     *
+     * @return array|null
+     */
+    private static function getHeaders(): ?array
+    {
+
+        if (NULL === self::$headers && function_exists('getallheaders')) {
+            self::$headers = array_change_key_case(getallheaders(), CASE_LOWER);
+        }
+
+        return self::$headers;
+
+    }
+
     /**
      * Returns value of request type array key in dot notation or entire array, with optional default value.
      *
@@ -169,61 +187,15 @@ class Request
 
         // -------------------- Get correct type --------------------
 
-        $type = strtoupper($type);
-
-        $array = NULL;
-
-        switch ($type) {
-
-            case self::TYPE_COOKIE:
-
-                if (isset($_COOKIE)) {
-                    $array = $_COOKIE;
-                }
-
-                break;
-
-            case self::TYPE_FILE:
-
-                if (isset($_FILES)) {
-                    $array = $_FILES;
-                }
-
-                break;
-
-            case self::TYPE_GET:
-
-                if (isset($_GET)) {
-                    $array = $_GET;
-                }
-
-                break;
-
-            case self::TYPE_POST:
-
-                if (isset($_POST)) {
-                    $array = $_POST;
-                }
-
-                break;
-
-            case self::TYPE_SERVER:
-
-                if (isset($_SERVER)) {
-                    $array = $_SERVER;
-                }
-
-                break;
-
-            case self::TYPE_HEADER:
-
-                if (function_exists('getallheaders')) {
-                    $array = getallheaders();
-                }
-
-                break;
-
-        }
+        $array = match (strtoupper($type)) {
+            self::TYPE_COOKIE => $_COOKIE,
+            self::TYPE_FILE => $_FILES,
+            self::TYPE_GET => $_GET,
+            self::TYPE_POST => $_POST,
+            self::TYPE_SERVER => $_SERVER,
+            self::TYPE_HEADER => self::getHeaders(),
+            default => NULL
+        };
 
         // -------------------- Return the value --------------------
 
@@ -231,6 +203,10 @@ class Request
 
             return NULL;
 
+        }
+
+        if (self::TYPE_HEADER === strtoupper($type) && NULL !== $key) {
+            $key = strtolower($key);
         }
 
         if (NULL === $key) { // Return the entire array
@@ -263,7 +239,7 @@ class Request
      */
     public static function hasFile(string $key): bool
     {
-        return (bool)self::getFile($key);
+        return NULL !== self::getFile($key);
     }
 
     /**
@@ -286,7 +262,7 @@ class Request
      */
     public static function hasQuery(string $key): bool
     {
-        return (bool)self::getQuery($key);
+        return NULL !== self::getQuery($key);
     }
 
     /**
@@ -309,7 +285,7 @@ class Request
      */
     public static function hasPost(string $key): bool
     {
-        return (bool)self::getPost($key);
+        return NULL !== self::getPost($key);
     }
 
     /**
@@ -332,7 +308,7 @@ class Request
      */
     public static function hasServer(string $key): bool
     {
-        return (bool)self::getServer($key);
+        return NULL !== self::getServer($key);
     }
 
     /**
@@ -355,7 +331,7 @@ class Request
      */
     public static function hasCookie(string $key): bool
     {
-        return (bool)self::getCookie($key);
+        return NULL !== self::getCookie($key);
     }
 
     /**
@@ -378,8 +354,10 @@ class Request
      */
     public static function hasHeader(string $key): bool
     {
-        return (bool)self::getHeader($key);
+        return NULL !== self::getHeader($key);
     }
+
+    private static ?string $body = NULL;
 
     /**
      * Returns content body of a request.
@@ -388,7 +366,13 @@ class Request
      */
     public static function getBody(): string
     {
-        return file_get_contents('php://input');
+
+        if (NULL === self::$body) {
+            self::$body = file_get_contents('php://input') ?: '';
+        }
+
+        return self::$body;
+
     }
 
     /**
@@ -398,7 +382,7 @@ class Request
      */
     public static function hasBody(): bool
     {
-        return (bool)self::getBody();
+        return '' !== self::getBody();
     }
 
     /*
@@ -446,13 +430,13 @@ class Request
             'REMOTE_ADDR'
         ];
 
-        $server = self::getServer();
-
         foreach ($ip_keys as $key) {
 
-            if (isset($server[$key])) {
+            $value = $_SERVER[$key] ?? NULL;
 
-                foreach (explode(',', $server[$key]) as $ip) {
+            if (is_string($value)) {
+
+                foreach (explode(',', $value) as $ip) {
 
                     $ip = trim($ip);
 
@@ -490,10 +474,6 @@ class Request
             return true;
         }
 
-        if (empty(self::getServer('REMOTE_ADDR', [])) && !self::hasServer('HTTP_USER_AGENT')) {
-            return true;
-        }
-
         return false;
 
     }
@@ -505,7 +485,7 @@ class Request
      */
     public static function isJson(): bool
     {
-        return str_contains(strtolower(self::getHeader('Content-Type', '')), 'json');
+        return str_contains(strtolower((string)self::getHeader('Content-Type', '')), 'json');
     }
 
     /**
@@ -515,7 +495,7 @@ class Request
      */
     public static function wantsJson(): bool
     {
-        return str_contains(strtolower(self::getHeader('Accept', '')), 'json');
+        return str_contains(strtolower((string)self::getHeader('Accept', '')), 'json');
     }
 
     /**
@@ -599,21 +579,11 @@ class Request
 
         // Query
 
-        $query = self::getQuery();
+        $return[self::PART_QUERY] = self::getQuery() ?? [];
 
-        $return[self::PART_QUERY_STRING] = '';
+        // Use the original query string to avoid re-encoding or reordering
 
-        if (!empty($query)) {
-
-            $return[self::PART_QUERY] = $query;
-
-            $return[self::PART_QUERY_STRING] = http_build_query($query);
-
-        } else {
-
-            $return[self::PART_QUERY] = [];
-
-        }
+        $return[self::PART_QUERY_STRING] = (string)self::getServer('QUERY_STRING', '');
 
         // URL
 
