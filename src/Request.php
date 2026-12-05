@@ -10,6 +10,117 @@ class Request
 
     /*
      * |--------------------------------------------------------------------------
+     * | Construction
+     * |--------------------------------------------------------------------------
+     */
+
+    // Maximum number of forwarded addresses evaluated (counted from the right)
+
+    private const int MAX_FORWARDED_HOPS = 10;
+
+    private readonly array $server;
+    private readonly array $get;
+    private readonly array $post;
+    private readonly array $cookie;
+    private readonly array $files;
+    private readonly array $headers;
+    private readonly array $trusted_proxies;
+    private readonly array $allowed_hosts;
+    private readonly array $ip_headers;
+    private ?string $body;
+
+    /**
+     * Any request data left as NULL is taken from the current request (superglobals and php://input).
+     *
+     * Forwarded headers (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `Forwarded`, etc.)
+     * are only honored when `REMOTE_ADDR` matches one of the `$trusted_proxies`.
+     *
+     * If your application is behind a load balancer or reverse proxy, this must be set.
+     *
+     * @param array $trusted_proxies Exact IPs or CIDR ranges (IPv4 or IPv6) whose forwarded headers are trusted. Use "*" to trust all
+     * @param array $allowed_hosts Allowed hostnames, without port. When set, a `Host` header not in this list is replaced by the first allowed host
+     * @param array $ip_headers Headers (names or `$_SERVER` keys), in order of priority, used to detect the client IP address. Include "Forwarded" to parse the RFC 7239 header, which is then also preferred for the protocol and host
+     * @param bool $ignore_private_ips Skip private and reserved IP addresses found in forwarded headers. Do not enable for applications used on an internal network
+     * @param array|null $server
+     * @param array|null $get
+     * @param array|null $post
+     * @param array|null $cookie
+     * @param array|null $files
+     * @param string|null $body
+     * @param array|null $headers
+     */
+    public function __construct(
+        array                 $trusted_proxies = [],
+        array                 $allowed_hosts = [],
+        array                 $ip_headers = ['X-Forwarded-For'],
+        private readonly bool $ignore_private_ips = false,
+        ?array                $server = NULL,
+        ?array                $get = NULL,
+        ?array                $post = NULL,
+        ?array                $cookie = NULL,
+        ?array                $files = NULL,
+        ?string               $body = NULL,
+        ?array                $headers = NULL
+    )
+    {
+
+        $this->trusted_proxies = array_values($trusted_proxies);
+        $this->allowed_hosts = array_map('strtolower', array_values($allowed_hosts));
+
+        $this->ip_headers = array_values(array_unique(array_map(function ($header) {
+
+            $header = strtoupper(str_replace('-', '_', trim((string)$header)));
+
+            return str_starts_with($header, 'HTTP_') ? $header : 'HTTP_' . $header;
+
+        }, $ip_headers)));
+
+        $this->server = $server ?? $_SERVER;
+        $this->get = $get ?? $_GET;
+        $this->post = $post ?? $_POST;
+        $this->cookie = $cookie ?? $_COOKIE;
+        $this->files = $files ?? $_FILES;
+        $this->body = $body;
+
+        $this->headers = NULL === $headers
+            ? $this->resolveHeaders(NULL === $server)
+            : array_change_key_case($headers);
+
+    }
+
+    /**
+     * Returns request headers with lowercase keys.
+     *
+     * @param bool $use_globals
+     * @return array
+     */
+    private function resolveHeaders(bool $use_globals): array
+    {
+
+        if ($use_globals && function_exists('getallheaders')) {
+            return array_change_key_case(getallheaders());
+        }
+
+        $server = $use_globals ? $_SERVER : ($this->server ?? []);
+
+        $headers = [];
+
+        foreach ($server as $name => $value) {
+
+            if (str_starts_with($name, 'HTTP_')) {
+                $headers[str_replace('_', '-', strtolower(substr($name, 5)))] = $value;
+            } else if ($name === 'CONTENT_TYPE' || $name === 'CONTENT_LENGTH') {
+                $headers[str_replace('_', '-', strtolower($name))] = $value;
+            }
+
+        }
+
+        return $headers;
+
+    }
+
+    /*
+     * |--------------------------------------------------------------------------
      * | Request methods
      * |--------------------------------------------------------------------------
      */
@@ -27,7 +138,19 @@ class Request
     public const string METHOD_TRACE = 'TRACE';
 
     /**
-     * Returns valid request method with a fallback to GET.
+     * Returns valid request method with a fallback to `GET`.
+     *
+     * Valid request methods are available as `METHOD_*` constants, which include:
+     *
+     * - `CONNECT`
+     * - `DELETE`
+     * - `GET`
+     * - `HEAD`
+     * - `OPTIONS`
+     * - `PATCH`
+     * - `POST`
+     * - `PUT`
+     * - `TRACE`
      *
      * @param string $method
      * @return string
@@ -49,9 +172,9 @@ class Request
      *
      * @return string
      */
-    public static function getMethod(): string
+    public function getMethod(): string
     {
-        return self::validateMethod(self::getServer('REQUEST_METHOD', 'GET'));
+        return self::validateMethod((string)$this->getServer('REQUEST_METHOD', 'GET'));
     }
 
     /**
@@ -59,9 +182,9 @@ class Request
      *
      * @return bool
      */
-    public static function isConnect(): bool
+    public function isConnect(): bool
     {
-        return self::getMethod() == self::METHOD_CONNECT;
+        return $this->getMethod() == self::METHOD_CONNECT;
     }
 
     /**
@@ -69,9 +192,9 @@ class Request
      *
      * @return bool
      */
-    public static function isDelete(): bool
+    public function isDelete(): bool
     {
-        return self::getMethod() == self::METHOD_DELETE;
+        return $this->getMethod() == self::METHOD_DELETE;
     }
 
     /**
@@ -79,9 +202,9 @@ class Request
      *
      * @return bool
      */
-    public static function isGet(): bool
+    public function isGet(): bool
     {
-        return self::getMethod() == self::METHOD_GET;
+        return $this->getMethod() == self::METHOD_GET;
     }
 
     /**
@@ -89,9 +212,9 @@ class Request
      *
      * @return bool
      */
-    public static function isHead(): bool
+    public function isHead(): bool
     {
-        return self::getMethod() == self::METHOD_HEAD;
+        return $this->getMethod() == self::METHOD_HEAD;
     }
 
     /**
@@ -99,9 +222,9 @@ class Request
      *
      * @return bool
      */
-    public static function isOptions(): bool
+    public function isOptions(): bool
     {
-        return self::getMethod() == self::METHOD_OPTIONS;
+        return $this->getMethod() == self::METHOD_OPTIONS;
     }
 
     /**
@@ -109,9 +232,9 @@ class Request
      *
      * @return bool
      */
-    public static function isPatch(): bool
+    public function isPatch(): bool
     {
-        return self::getMethod() == self::METHOD_PATCH;
+        return $this->getMethod() == self::METHOD_PATCH;
     }
 
     /**
@@ -119,9 +242,9 @@ class Request
      *
      * @return bool
      */
-    public static function isPost(): bool
+    public function isPost(): bool
     {
-        return self::getMethod() == self::METHOD_POST;
+        return $this->getMethod() == self::METHOD_POST;
     }
 
     /**
@@ -129,9 +252,9 @@ class Request
      *
      * @return bool
      */
-    public static function isPut(): bool
+    public function isPut(): bool
     {
-        return self::getMethod() == self::METHOD_PUT;
+        return $this->getMethod() == self::METHOD_PUT;
     }
 
     /**
@@ -139,9 +262,9 @@ class Request
      *
      * @return bool
      */
-    public static function isTrace(): bool
+    public function isTrace(): bool
     {
-        return self::getMethod() == self::METHOD_TRACE;
+        return $this->getMethod() == self::METHOD_TRACE;
     }
 
     /*
@@ -150,90 +273,19 @@ class Request
      * |--------------------------------------------------------------------------
      */
 
-    private const string TYPE_COOKIE = 'COOKIE';
-    private const string TYPE_FILE = 'FILE';
-    private const string TYPE_GET = 'GET';
-    private const string TYPE_POST = 'POST';
-    private const string TYPE_SERVER = 'SERVER';
-    private const string TYPE_HEADER = 'HEADER';
-
-    private static ?array $headers = NULL;
-
     /**
-     * Returns request headers with lowercase keys.
+     * Returns value of array key in dot notation or entire array, with optional default value.
      *
-     * @return array
-     */
-    private static function getHeaders(): array
-    {
-
-        if (NULL === self::$headers) {
-
-            if (function_exists('getallheaders')) {
-
-                self::$headers = array_change_key_case(getallheaders());
-
-            } else { // Build from $_SERVER (CLI, FPM, etc.)
-
-                self::$headers = [];
-
-                foreach ($_SERVER as $name => $value) {
-
-                    if (str_starts_with($name, 'HTTP_')) {
-                        self::$headers[str_replace('_', '-', strtolower(substr($name, 5)))] = $value;
-                    } else if ($name === 'CONTENT_TYPE' || $name === 'CONTENT_LENGTH') {
-                        self::$headers[str_replace('_', '-', strtolower($name))] = $value;
-                    }
-
-                }
-
-            }
-
-        }
-
-        return self::$headers;
-
-    }
-
-    /**
-     * Returns value of request type array key in dot notation or entire array, with optional default value.
-     *
-     * @param string $type (COOKIE, FILE, GET, POST, SERVER, HEADER)
+     * @param array $array
      * @param string|null $key
      * @param mixed $default
      * @return mixed
      */
-    private static function getType(string $type, ?string $key = NULL, mixed $default = NULL): mixed
+    private static function fromArray(array $array, ?string $key, mixed $default): mixed
     {
 
-        // -------------------- Get correct type --------------------
-
-        $array = match (strtoupper($type)) {
-            self::TYPE_COOKIE => $_COOKIE,
-            self::TYPE_FILE => $_FILES,
-            self::TYPE_GET => $_GET,
-            self::TYPE_POST => $_POST,
-            self::TYPE_SERVER => $_SERVER,
-            self::TYPE_HEADER => self::getHeaders(),
-            default => NULL
-        };
-
-        // -------------------- Return the value --------------------
-
-        if (NULL === $array) { // Type does not exist
-
-            return NULL;
-
-        }
-
-        if (self::TYPE_HEADER === strtoupper($type) && NULL !== $key) {
-            $key = strtolower($key);
-        }
-
         if (NULL === $key) { // Return the entire array
-
             return $array;
-
         }
 
         return Arr::get($array, $key, $default); // Return a specific key
@@ -241,130 +293,130 @@ class Request
     }
 
     /**
-     * Returns value of single $_FILES array key in dot notation or entire array, with optional default value.
+     * Returns value of single `$_FILES` array key in dot notation or entire array, with optional default value.
      *
      * @param string|null $key
-     * @param mixed|null $default (Default value to return if array key is not found)
+     * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public static function getFile(?string $key = NULL, mixed $default = NULL): mixed
+    public function getFile(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::getType(self::TYPE_FILE, $key, $default);
+        return self::fromArray($this->files, $key, $default);
     }
 
     /**
-     * Checks if $_FILES array key exists in dot notation.
+     * Checks if `$_FILES` array key exists in dot notation.
      *
      * @param string $key
      * @return bool
      */
-    public static function hasFile(string $key): bool
+    public function hasFile(string $key): bool
     {
-        return NULL !== self::getFile($key);
+        return NULL !== $this->getFile($key);
     }
 
     /**
-     * Returns value of single $_GET array key in dot notation or entire array, with optional default value.
+     * Returns value of single `$_GET` array key in dot notation or entire array, with optional default value.
      *
      * @param string|null $key
-     * @param mixed|null $default (Default value to return if array key is not found)
+     * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public static function getQuery(?string $key = NULL, mixed $default = NULL): mixed
+    public function getQuery(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::getType(self::TYPE_GET, $key, $default);
+        return self::fromArray($this->get, $key, $default);
     }
 
     /**
-     * Checks if $_GET array key exists in dot notation.
+     * Checks if `$_GET` array key exists in dot notation.
      *
      * @param string $key
      * @return bool
      */
-    public static function hasQuery(string $key): bool
+    public function hasQuery(string $key): bool
     {
-        return NULL !== self::getQuery($key);
+        return NULL !== $this->getQuery($key);
     }
 
     /**
-     * Returns value of single $_POST array key in dot notation or entire array, with optional default value.
+     * Returns value of single `$_POST` array key in dot notation or entire array, with optional default value.
      *
      * @param string|null $key
-     * @param mixed|null $default (Default value to return if array key is not found)
+     * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public static function getPost(?string $key = NULL, mixed $default = NULL): mixed
+    public function getPost(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::getType(self::TYPE_POST, $key, $default);
+        return self::fromArray($this->post, $key, $default);
     }
 
     /**
-     * Checks if $_POST array key exists in dot notation.
+     * Checks if `$_POST` array key exists in dot notation.
      *
      * @param string $key
      * @return bool
      */
-    public static function hasPost(string $key): bool
+    public function hasPost(string $key): bool
     {
-        return NULL !== self::getPost($key);
+        return NULL !== $this->getPost($key);
     }
 
     /**
-     * Returns value of single $_SERVER array key in dot notation or entire array, with optional default value.
+     * Returns value of single `$_SERVER` array key in dot notation or entire array, with optional default value.
      *
      * @param string|null $key
-     * @param mixed|null $default (Default value to return if array key is not found)
+     * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public static function getServer(?string $key = NULL, mixed $default = NULL): mixed
+    public function getServer(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::getType(self::TYPE_SERVER, $key, $default);
+        return self::fromArray($this->server, $key, $default);
     }
 
     /**
-     * Checks if $_SERVER array key exists in dot notation.
+     * Checks if `$_SERVER` array key exists in dot notation.
      *
      * @param string $key
      * @return bool
      */
-    public static function hasServer(string $key): bool
+    public function hasServer(string $key): bool
     {
-        return NULL !== self::getServer($key);
+        return NULL !== $this->getServer($key);
     }
 
     /**
-     * Returns value of single $_COOKIE array key in dot notation or entire array, with optional default value.
+     * Returns value of single `$_COOKIE` array key in dot notation or entire array, with optional default value.
      *
      * @param string|null $key
-     * @param mixed|null $default (Default value to return if array key is not found)
+     * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public static function getCookie(?string $key = NULL, mixed $default = NULL): mixed
+    public function getCookie(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::getType(self::TYPE_COOKIE, $key, $default);
+        return self::fromArray($this->cookie, $key, $default);
     }
 
     /**
-     * Checks if $_COOKIE array key exists in dot notation.
+     * Checks if `$_COOKIE` array key exists in dot notation.
      *
      * @param string $key
      * @return bool
      */
-    public static function hasCookie(string $key): bool
+    public function hasCookie(string $key): bool
     {
-        return NULL !== self::getCookie($key);
+        return NULL !== $this->getCookie($key);
     }
 
     /**
-     * Returns value of single header array key in dot notation or entire array, with optional default value.
+     * Returns value of single header array key (case-insensitive) in dot notation or entire array, with optional default value.
      *
      * @param string|null $key
-     * @param mixed|null $default (Default value to return if array key is not found)
+     * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public static function getHeader(?string $key = NULL, mixed $default = NULL): mixed
+    public function getHeader(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::getType(self::TYPE_HEADER, $key, $default);
+        return self::fromArray($this->headers, NULL === $key ? NULL : strtolower($key), $default);
     }
 
     /**
@@ -373,26 +425,24 @@ class Request
      * @param string $key
      * @return bool
      */
-    public static function hasHeader(string $key): bool
+    public function hasHeader(string $key): bool
     {
-        return NULL !== self::getHeader($key);
+        return NULL !== $this->getHeader($key);
     }
-
-    private static ?string $body = NULL;
 
     /**
      * Returns content body of a request.
      *
      * @return string
      */
-    public static function getBody(): string
+    public function getBody(): string
     {
 
-        if (NULL === self::$body) {
-            self::$body = file_get_contents('php://input') ?: '';
+        if (NULL === $this->body) {
+            $this->body = file_get_contents('php://input') ?: '';
         }
 
-        return self::$body;
+        return $this->body;
 
     }
 
@@ -401,23 +451,24 @@ class Request
      *
      * @return bool
      */
-    public static function hasBody(): bool
+    public function hasBody(): bool
     {
-        return '' !== self::getBody();
+        return '' !== $this->getBody();
     }
 
     /**
-     * Returns the decoded JSON content body of a request.
+     * Returns the decoded JSON content body of a request, or `NULL` if the body is empty or invalid
+     * unless `$throw` is `true`.
      *
-     * @param bool $assoc (Return objects as associative arrays)
-     * @param bool $throw (Throw a JsonException on invalid JSON instead of returning NULL)
+     * @param bool $assoc Return objects as associative arrays
+     * @param bool $throw Throw a `JsonException` on invalid JSON instead
      * @return mixed
      * @throws JsonException
      */
-    public static function getJson(bool $assoc = true, bool $throw = false): mixed
+    public function getJson(bool $assoc = true, bool $throw = false): mixed
     {
 
-        $body = self::getBody();
+        $body = $this->getBody();
 
         if ('' === $body) {
             return NULL;
@@ -442,56 +493,55 @@ class Request
      *
      * @return string|null
      */
-    public static function getUserAgent(): ?string
+    public function getUserAgent(): ?string
     {
-        return self::getServer('HTTP_USER_AGENT');
+        return $this->getServer('HTTP_USER_AGENT');
     }
 
     /**
      * Returns client's referring URL.
      *
-     * @return mixed (string|null)
+     * @return string|null
      */
-    public static function getReferer(): mixed
+    public function getReferer(): ?string
     {
-        return self::getServer('HTTP_REFERER');
-    }
-
-    /*
-     * |--------------------------------------------------------------------------
-     * | Trusted proxies and hosts
-     * |--------------------------------------------------------------------------
-     */
-
-    private static array $trusted_proxies = [];
-    private static array $allowed_hosts = [];
-    private static bool $ignore_private_ips = false;
-    private static array $ip_headers = ['HTTP_X_FORWARDED_FOR'];
-
-    /**
-     * Sets the proxies (exact IPs or CIDR ranges) whose forwarded headers are trusted.
-     *
-     * Forwarded headers (X-Forwarded-For, X-Forwarded-Proto, etc.) are only honored
-     * when REMOTE_ADDR matches one of these. Use "*" to trust all proxies.
-     *
-     * @param array $proxies
-     * @return void
-     */
-    public static function setTrustedProxies(array $proxies): void
-    {
-        self::$trusted_proxies = array_values($proxies);
+        return $this->getServer('HTTP_REFERER');
     }
 
     /**
-     * Sets the allowed hostnames (without port). When set, a Host header not in this list
-     * is ignored and the first allowed host is used instead.
+     * Returns the request host, validated against allowed hosts (if set).
+     * Behind a trusted proxy, `X-Forwarded-Host` (or `Forwarded`, if enabled via `ip_headers` in the constructor) is used.
+     * Falls back to `SERVER_NAME` when no `Host` header exists.
      *
-     * @param array $hosts
-     * @return void
+     * @return string
      */
-    public static function setAllowedHosts(array $hosts): void
+    public function getHost(): string
     {
-        self::$allowed_hosts = array_map('strtolower', array_values($hosts));
+
+        $host = NULL;
+
+        if ($this->isFromTrustedProxy()) {
+            $host = $this->getForwardedValue('host', 'HTTP_X_FORWARDED_HOST');
+        }
+
+        $host ??= $this->server['HTTP_HOST'] ?? $this->server['SERVER_NAME'] ?? '';
+
+        if (!is_string($host)) {
+            return '';
+        }
+
+        if (empty($this->allowed_hosts)) {
+            return $host;
+        }
+
+        $name = strtolower(preg_replace('/:\d+$/', '', $host));
+
+        if (in_array($name, $this->allowed_hosts, true)) {
+            return $host;
+        }
+
+        return $this->allowed_hosts[0];
+
     }
 
     /**
@@ -548,10 +598,10 @@ class Request
      * @param string $ip
      * @return bool
      */
-    private static function isTrustedProxy(string $ip): bool
+    private function isTrustedProxy(string $ip): bool
     {
 
-        foreach (self::$trusted_proxies as $range) {
+        foreach ($this->trusted_proxies as $range) {
 
             if (self::ipMatches($ip, (string)$range)) {
                 return true;
@@ -568,18 +618,18 @@ class Request
      *
      * @return bool
      */
-    private static function isFromTrustedProxy(): bool
+    private function isFromTrustedProxy(): bool
     {
 
-        if (empty(self::$trusted_proxies)) {
+        if (empty($this->trusted_proxies)) {
             return false;
         }
 
-        $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
+        $remote = $this->server['REMOTE_ADDR'] ?? NULL;
 
         $remote = is_string($remote) ? self::normalizeIp($remote) : NULL;
 
-        return NULL !== $remote && self::isTrustedProxy($remote);
+        return NULL !== $remote && $this->isTrustedProxy($remote);
 
     }
 
@@ -616,43 +666,6 @@ class Request
         }
 
         return inet_ntop($bin);
-
-    }
-
-    /**
-     * Sets whether private and reserved IP addresses found in forwarded headers are skipped.
-     *
-     * Useful when the proxy chain is not fully listed in the trusted proxies.
-     * Do not enable for applications used on an internal network.
-     *
-     * @param bool $ignore
-     * @return void
-     */
-    public static function setIgnorePrivateIps(bool $ignore): void
-    {
-        self::$ignore_private_ips = $ignore;
-    }
-
-    /**
-     * Sets the headers (from a trusted proxy) used to detect the client IP, in order of priority.
-     *
-     * Accepts header names (e.g. "CF-Connecting-IP") or $_SERVER keys (e.g. "HTTP_CF_CONNECTING_IP").
-     * Include "Forwarded" to parse the RFC 7239 header, which is also then preferred for the
-     * protocol and host.
-     *
-     * @param array $headers
-     * @return void
-     */
-    public static function setIpHeaders(array $headers): void
-    {
-
-        self::$ip_headers = array_values(array_unique(array_map(function ($header) {
-
-            $header = strtoupper(str_replace('-', '_', trim((string)$header)));
-
-            return str_starts_with($header, 'HTTP_') ? $header : 'HTTP_' . $header;
-
-        }, $headers)));
 
     }
 
@@ -741,19 +754,19 @@ class Request
 
     /**
      * Returns the original client's forwarded value (first hop) from the Forwarded header
-     * (if enabled via setIpHeaders) or the legacy X-Forwarded-* header.
+     * (if enabled as an IP header) or the legacy X-Forwarded-* header.
      *
      * @param string $param (Forwarded parameter name)
      * @param string $legacy_key ($_SERVER key of the legacy header)
      * @return string|null
      */
-    private static function getForwardedValue(string $param, string $legacy_key): ?string
+    private function getForwardedValue(string $param, string $legacy_key): ?string
     {
 
-        if (in_array('HTTP_FORWARDED', self::$ip_headers, true)
-            && is_string($_SERVER['HTTP_FORWARDED'] ?? NULL)) {
+        if (in_array('HTTP_FORWARDED', $this->ip_headers, true)
+            && is_string($this->server['HTTP_FORWARDED'] ?? NULL)) {
 
-            foreach (self::parseForwarded($_SERVER['HTTP_FORWARDED']) as $element) {
+            foreach (self::parseForwarded($this->server['HTTP_FORWARDED']) as $element) {
 
                 if (isset($element[$param]) && '' !== $element[$param]) {
                     return $element[$param];
@@ -763,7 +776,7 @@ class Request
 
         }
 
-        $value = $_SERVER[$legacy_key] ?? NULL;
+        $value = $this->server[$legacy_key] ?? NULL;
 
         if (!is_string($value)) {
             return NULL;
@@ -776,31 +789,28 @@ class Request
     }
 
     /**
-     * Maximum number of forwarded addresses evaluated (counted from the right).
-     */
-    private const int MAX_FORWARDED_HOPS = 10;
-
-    /**
      * Returns the most probable IP of client with optional default value.
      *
      * The address is normalized (no port, IPv4-mapped IPv6 converted to IPv4).
-     * Forwarded headers are only used when the connection is from a trusted proxy.
+     * Forwarded headers are only used when the connection is from a trusted proxy as defined in the constructor.
+     * Loopback addresses are returned as-is (e.g. `::1`); use `isLocalhost` to detect them.
+     * At most the last 10 addresses of a forwarded chain are evaluated.
      *
-     * @param string $default (Default IP address to return if none detected)
+     * @param string $default Default IP address to return if none detected
      * @return string
      */
-    public static function getIp(string $default = ''): string
+    public function getIp(string $default = ''): string
     {
 
         $ip = NULL;
 
-        if (self::isFromTrustedProxy()) {
+        if ($this->isFromTrustedProxy()) {
 
-            $flags = self::$ignore_private_ips ? FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE : 0;
+            $flags = $this->ignore_private_ips ? FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE : 0;
 
-            foreach (self::$ip_headers as $key) {
+            foreach ($this->ip_headers as $key) {
 
-                $value = $_SERVER[$key] ?? NULL;
+                $value = $this->server[$key] ?? NULL;
 
                 if (!is_string($value)) {
                     continue;
@@ -833,7 +843,7 @@ class Request
                     $candidate = self::normalizeIp($candidate);
 
                     if (NULL === $candidate
-                        || self::isTrustedProxy($candidate)
+                        || $this->isTrustedProxy($candidate)
                         || !filter_var($candidate, FILTER_VALIDATE_IP, $flags)) {
                         continue;
                     }
@@ -849,7 +859,7 @@ class Request
 
         if (NULL === $ip) {
 
-            $remote = $_SERVER['REMOTE_ADDR'] ?? NULL;
+            $remote = $this->server['REMOTE_ADDR'] ?? NULL;
 
             $ip = is_string($remote) ? self::normalizeIp($remote) : NULL;
 
@@ -862,13 +872,13 @@ class Request
     /**
      * Is the IP address a loopback address (127.0.0.0/8 or ::1).
      *
-     * @param string|null $ip (Defaults to the client's IP address)
+     * @param string|null $ip Defaults to the client's IP address
      * @return bool
      */
-    public static function isLocalhost(?string $ip = NULL): bool
+    public function isLocalhost(?string $ip = NULL): bool
     {
 
-        $ip = NULL === $ip ? self::getIp() : self::normalizeIp($ip);
+        $ip = NULL === $ip ? $this->getIp() : self::normalizeIp($ip);
 
         if (NULL === $ip || '' === $ip) {
             return false;
@@ -883,25 +893,19 @@ class Request
      *
      * @return bool
      */
-    public static function isCli(): bool
+    public function isCli(): bool
     {
-
-        if (str_contains(php_sapi_name(), 'cli')) {
-            return true;
-        }
-
-        return false;
-
+        return str_contains(php_sapi_name(), 'cli');
     }
 
     /**
-     * Is the Content-Type header for this request JSON.
+     * Is the `Content-Type` header for this request JSON.
      *
      * @return bool
      */
-    public static function isJson(): bool
+    public function isJson(): bool
     {
-        return str_contains(strtolower((string)self::getHeader('Content-Type', '')), 'json');
+        return str_contains(strtolower((string)$this->getHeader('Content-Type', '')), 'json');
     }
 
     /**
@@ -909,66 +913,36 @@ class Request
      *
      * @return bool
      */
-    public static function wantsJson(): bool
+    public function wantsJson(): bool
     {
-        return str_contains(strtolower((string)self::getHeader('Accept', '')), 'json');
-    }
-
-    /**
-     * Returns the request host, validated against allowed hosts (if set).
-     *
-     * @return string
-     */
-    public static function getHost(): string
-    {
-
-        $host = NULL;
-
-        if (self::isFromTrustedProxy()) {
-            $host = self::getForwardedValue('host', 'HTTP_X_FORWARDED_HOST');
-        }
-
-        $host ??= $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '';
-
-        if (!is_string($host)) {
-            return '';
-        }
-
-        if (empty(self::$allowed_hosts)) {
-            return $host;
-        }
-
-        $name = strtolower(preg_replace('/:\d+$/', '', $host));
-
-        if (in_array($name, self::$allowed_hosts, true)) {
-            return $host;
-        }
-
-        return self::$allowed_hosts[0];
-
+        return str_contains(strtolower((string)$this->getHeader('Accept', '')), 'json');
     }
 
     /**
      * Is connection HTTPS.
      *
+     * `X-Forwarded-Proto` (or `Forwarded`, if enabled via `ip_headers` in the constructor)
+     * is only used when the connection is from a trusted proxy as defined in the constructor.
+     *
      * @return bool
      */
-    public static function isHttps(): bool
+    public function isHttps(): bool
     {
 
-        $https = $_SERVER['HTTPS'] ?? '';
+        $https = $this->server['HTTPS'] ?? '';
 
         if (is_string($https) && '' !== $https && strtolower($https) !== 'off') {
             return true;
         }
 
-        if (self::isFromTrustedProxy()) {
+        if ($this->isFromTrustedProxy()) {
 
-            return strtolower(self::getForwardedValue('proto', 'HTTP_X_FORWARDED_PROTO') ?? '') === 'https';
+            return strtolower($this->getForwardedValue('proto', 'HTTP_X_FORWARDED_PROTO') ?? '') === 'https';
 
         }
 
         return false;
+
     }
 
     /*
@@ -985,11 +959,9 @@ class Request
     public const string PART_FULL_URL = 'full_url';
 
     /**
-     * Returns array containing details of the client's request, or string of a specific part of the request.
+     * Returns an array containing all the parts of the client's request.
      *
-     * @param string $part (Which part of the request to return. Leaving this blank will return the entire array)
-     *
-     * Valid $part values include any of the PART_* constants:
+     * The array keys correspond to the `PART_*` constants, which are:
      *
      *   - PART_METHOD
      *   - PART_PROTOCOL
@@ -1000,46 +972,38 @@ class Request
      *   - PART_URL
      *   - PART_FULL_URL
      *
-     * @return mixed (array|string)
+     * @return array
      */
-    public static function getRequest(string $part = ''): mixed
+    public function getRequestParts(): array
     {
 
         $return = [];
 
         // Method
 
-        $return[self::PART_METHOD] = self::getMethod();
+        $return[self::PART_METHOD] = $this->getMethod();
 
         // Protocol
 
-        if (self::isHttps()) {
-
-            $return[self::PART_PROTOCOL] = 'https://';
-
-        } else {
-
-            $return[self::PART_PROTOCOL] = 'http://';
-
-        }
+        $return[self::PART_PROTOCOL] = $this->isHttps() ? 'https://' : 'http://';
 
         // Host
 
-        $return[self::PART_HOST] = self::getHost();
+        $return[self::PART_HOST] = $this->getHost();
 
         // Path
 
-        $path = explode('?', self::getServer('REQUEST_URI', ''), 2);
+        $path = explode('?', (string)$this->getServer('REQUEST_URI', ''), 2);
 
         $return[self::PART_PATH] = $path[0];
 
         // Query
 
-        $return[self::PART_QUERY] = self::getQuery() ?? [];
+        $return[self::PART_QUERY] = $this->getQuery() ?? [];
 
         // Use the original query string to avoid re-encoding or reordering
 
-        $return[self::PART_QUERY_STRING] = (string)self::getServer('QUERY_STRING', '');
+        $return[self::PART_QUERY_STRING] = (string)$this->getServer('QUERY_STRING', '');
 
         // URL
 
@@ -1053,26 +1017,49 @@ class Request
 
         }
 
-        return Arr::get($return, $part, $return); // Return desired key, defaults to entire array
+        return $return;
 
+    }
+
+    /**
+     * Returns the value of a specific part of the request.
+     *
+     * Valid $part values include any of the `PART_*` constants, which are:
+     *
+     *   - PART_METHOD
+     *   - PART_PROTOCOL
+     *   - PART_HOST
+     *   - PART_PATH
+     *   - PART_QUERY
+     *   - PART_QUERY_STRING
+     *   - PART_URL
+     *   - PART_FULL_URL
+     *
+     * @param string $part Which part of the request to return. Defaults to an empty string.
+     *
+     * @return string
+     */
+    public function getRequestPart(string $part): string
+    {
+        return Arr::get($this->getRequestParts(), $part, '');
     }
 
     /**
      * Returns current URL.
      *
-     * @param bool $include_query (Include the query string, if existing)
+     * @param bool $include_query Include the query string, if existing
      * @return string
      */
-    public static function getUrl(bool $include_query = false): string
+    public function getUrl(bool $include_query = false): string
     {
 
         if (false === $include_query) {
 
-            return self::getRequest(self::PART_URL);
+            return $this->getRequestPart(self::PART_URL);
 
         }
 
-        return self::getRequest(self::PART_FULL_URL);
+        return $this->getRequestPart(self::PART_FULL_URL);
 
     }
 
