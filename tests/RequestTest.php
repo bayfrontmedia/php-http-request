@@ -41,7 +41,7 @@ class RequestTest extends TestCase
                 $this->request(options: ['trusted_proxies' => [$proxy]]);
                 $this->fail('Expected exception for ' . $proxy);
             } catch (InvalidArgumentException) {
-                $this->assertTrue(true);
+                $this->addToAssertionCount(1);
             }
 
         }
@@ -90,8 +90,10 @@ class RequestTest extends TestCase
         $this->assertTrue($this->request(['REQUEST_METHOD' => 'post'])->isPost());
         $this->assertSame('PROPFIND', $this->request(['REQUEST_METHOD' => 'PROPFIND'])->getMethod());
         $this->assertSame('GET', $this->request(['REQUEST_METHOD' => 'BAD METHOD'])->getMethod());
-        $this->assertSame('GET', Request::validateMethod('PROPFIND'));
-        $this->assertSame('PATCH', Request::validateMethod('patch'));
+        $this->assertTrue(Request::isValidMethod('patch'));
+        $this->assertTrue(Request::isValidMethod(Request::METHOD_TRACE));
+        $this->assertFalse(Request::isValidMethod('PROPFIND'));
+        $this->assertFalse(Request::isValidMethod(''));
     }
 
     /*

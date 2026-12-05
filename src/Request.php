@@ -211,7 +211,7 @@ class Request
     public const string METHOD_TRACE = 'TRACE';
 
     /**
-     * Returns valid request method with a fallback to `GET`.
+     * Is the request method (case-insensitive) one of the valid request methods.
      *
      * Valid request methods are available as `METHOD_*` constants, which include:
      *
@@ -226,16 +226,14 @@ class Request
      * - `TRACE`
      *
      * @param string $method
-     * @return string
+     * @return bool
      */
-    public static function validateMethod(string $method): string
+    public static function isValidMethod(string $method): bool
     {
 
-        $method = strtoupper($method);
-
-        return match ($method) {
-            self::METHOD_CONNECT, self::METHOD_DELETE, self::METHOD_GET, self::METHOD_HEAD, self::METHOD_OPTIONS, self::METHOD_PATCH, self::METHOD_POST, self::METHOD_PUT, self::METHOD_TRACE => $method,
-            default => self::METHOD_GET,
+        return match (strtoupper($method)) {
+            self::METHOD_CONNECT, self::METHOD_DELETE, self::METHOD_GET, self::METHOD_HEAD, self::METHOD_OPTIONS, self::METHOD_PATCH, self::METHOD_POST, self::METHOD_PUT, self::METHOD_TRACE => true,
+            default => false,
         };
 
     }
@@ -243,8 +241,9 @@ class Request
     /**
      * Returns current request method in uppercase.
      *
-     * Unlike `validateMethod`, a method without a `METHOD_*` constant (e.g. `PROPFIND`) is returned as-is
-     * instead of being replaced by `GET`. Falls back to `GET` only when the method is missing or invalid.
+     * A method without a `METHOD_*` constant (e.g. `PROPFIND`) is returned as-is;
+     * use `isValidMethod` to check it.
+     * Falls back to `GET` only when the method is missing or invalid.
      *
      * @return string
      */

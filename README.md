@@ -46,7 +46,7 @@ composer analyse
 
 **Request methods**
 
-- [validateMethod](#validatemethod)
+- [isValidMethod](#isvalidmethod)
 - [getMethod](#getmethod)
 - [isConnect](#isconnect)
 - [isDelete](#isdelete)
@@ -168,11 +168,11 @@ $request = new Request(
 );
 ```
 
-## validateMethod
+## isValidMethod
 
 **Description:**
 
-Returns valid request method with a fallback to `GET`.
+Is the request method (case-insensitive) one of the valid request methods.
 
 Valid request methods are available as `METHOD_*` constants, which include:
 
@@ -192,14 +192,18 @@ Valid request methods are available as `METHOD_*` constants, which include:
 
 **Returns:**
 
-- (string)
+- (bool)
 
 **Example:**
 
 ```php
 use Bayfront\HttpRequest\Request;
 
-$method = Request::validateMethod($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$request = new Request();
+
+if (!Request::isValidMethod($request->getMethod())) {
+    // Do something
+}
 ```
 
 ## getMethod
@@ -208,8 +212,9 @@ $method = Request::validateMethod($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 Returns current request method in uppercase.
 
-Unlike [validateMethod](#validatemethod), a method without a `METHOD_*` constant (e.g. `PROPFIND`) is returned as-is 
-instead of being replaced by `GET`. Falls back to `GET` only when the method is missing or invalid.
+A method without a `METHOD_*` constant (e.g. `PROPFIND`) is returned as-is; 
+use [isValidMethod](#isvalidmethod) to check it. 
+Falls back to `GET` only when the method is missing or invalid.
 
 **Parameters:**
 
