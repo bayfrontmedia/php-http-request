@@ -51,16 +51,22 @@ composer require bayfrontmedia/php-http-request
 
 **Data types**
 
-- [getFile](#getfile)
-- [hasFile](#hasfile)
+- [getUploadedFiles](#getuploadedfiles)
+- [getUploadedFile](#getuploadedfile)
+- [hasUploadedFile](#hasuploadedfile)
+- [getQueryParams](#getqueryparams)
 - [getQuery](#getquery)
 - [hasQuery](#hasquery)
+- getPostParams](#getpostparams)
 - [getPost](#getpost)
 - [hasPost](#haspost)
+- getServerParams](#getserverparams)
 - [getServer](#getserver)
 - [hasServer](#hasserver)
+- getCookieParams](#getcookieparams)
 - [getCookie](#getcookie)
 - [hasCookie](#hascookie)
+- getHeaders](#getheaders)
 - [getHeader](#getheader)
 - [hasHeader](#hasheader)
 - [getBody](#getbody)
@@ -79,7 +85,7 @@ composer require bayfrontmedia/php-http-request
 - [wantsJson](#wantsjson)
 - [isHttps](#ishttps)
 - [getRequestParts](#getrequestparts)
-- getRequestPart](#getrequestpart)
+- [getRequestPart](#getrequestpart)
 - [getUrl](#geturl)
 
 ## Construction
@@ -125,6 +131,14 @@ $request = new Request(
     ip_headers: ['Forwarded', 'X-Forwarded-For']
 );
 
+// Current request, using Cloudflare Tunnel
+
+$request = new Request(
+    trusted_proxies: ['127.0.0.1', '::1'],
+    allowed_hosts: ['example.com', 'www.example.com'],
+    ip_headers: ['CF-Connecting-IP', 'X-Forwarded-For']
+);
+
 // Custom data (e.g. for testing)
 
 $request = new Request(
@@ -164,7 +178,7 @@ Valid request methods are available as `METHOD_*` constants, which include:
 ```php
 use Bayfront\HttpRequest\Request;
 
-echo Request::validateMethod('GET');
+$method = Request::validateMethod($_SERVER['REQUEST_METHOD'] ?? 'GET');
 ```
 
 ## getMethod
@@ -425,15 +439,39 @@ if ($request->isTrace()) {
 }
 ```
 
-## getFile
+## getUploadedFiles
 
 **Description:**
 
-Returns value of single `$_FILES` array key in dot notation or entire array, with optional default value.
+Get the entire `$_FILES` array.
 
 **Parameters:**
 
-- `$key = NULL` (string|null)
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+print_r($request->getUploadedFiles());
+```
+
+## getUploadedFile
+
+**Description:**
+
+Returns value of single `$_FILES` array key in dot notation, with optional default value.
+
+**Parameters:**
+
+- `$key` (string)
 - `$default = NULL` (mixed): Default value to return if array key is not found
 
 **Returns:**
@@ -447,10 +485,10 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-print_r($request->getFile('profile_photo'));
+print_r($request->getUploadedFile('profile_photo'));
 ```
 
-## hasFile
+## hasUploadedFile
 
 **Description:**
 
@@ -476,15 +514,37 @@ if ($request->hasFile('profile_photo')) {
 }
 ```
 
+## getQueryParams
+
+**Description:**
+
+Get the entire `$_GET` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+print_r($request->getQueryParams());
+```
+
 ## getQuery
 
 **Description:**
 
-Returns value of single `$_GET` array key in dot notation or entire array, with optional default value.
+Returns value of single `$_GET` array key in dot notation, with optional default value.
 
 **Parameters:**
 
-- `$key = NULL` (string|null)
+- `$key` (string)
 - `$default = NULL` (mixed): Default value to return if array key is not found
 
 **Returns:**
@@ -498,7 +558,7 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-print_r($request->getQuery());
+$page = $request->getQuery('page');
 ```
 
 ## hasQuery
@@ -527,15 +587,37 @@ if ($request->hasQuery('page')) {
 }
 ```
 
+## getPostParams
+
+**Description:**
+
+Get the entire `$_POST` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+print_r($request->getPostParams());
+```
+
 ## getPost
 
 **Description:**
 
-Returns value of single `$_POST` array key in dot notation or entire array, with optional default value.
+Returns value of single `$_POST` array key in dot notation, with optional default value.
 
 **Parameters:**
 
-- `$key = NULL` (string|null)
+- `$key` (string)
 - `$default = NULL` (mixed): Default value to return if array key is not found
 
 **Returns:**
@@ -549,7 +631,7 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-print_r($request->getPost());
+$name = $request->getPost('username');
 ```
 
 ## hasPost
@@ -578,15 +660,37 @@ if ($request->hasPost('username')) {
 }
 ```
 
+## getServerParams
+
+**Description:**
+
+Get the entire `$_SERVER` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+print_r($request->getServerParams());
+```
+
 ## getServer
 
 **Description:**
 
-Returns value of single `$_SERVER` array key in dot notation or entire array, with optional default value.
+Returns value of single `$_SERVER` array key in dot notation, with optional default value.
 
 **Parameters:**
 
-- `$key = NULL` (string|null)
+- `$key` (string)
 - `$default = NULL` (mixed): Default value to return if array key is not found
 
 **Returns:**
@@ -600,7 +704,7 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-print_r($request->getServer());
+$server_name = $request->getServer('SERVER_NAME');
 ```
 
 ## hasServer
@@ -629,15 +733,37 @@ if ($request->hasServer('SERVER_NAME')) {
 }
 ```
 
+## getCookieParams
+
+**Description:**
+
+Get the entire `$_COOKIE` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+print_r($request->getCookieParams());
+```
+
 ## getCookie
 
 **Description:**
 
-Returns value of single `$_COOKIE` array key in dot notation or entire array, with optional default value.
+Returns value of single `$_COOKIE` array key in dot notation, with optional default value.
 
 **Parameters:**
 
-- `$key = NULL` (string|null)
+- `$key` (string)
 - `$default = NULL` (mixed): Default value to return if array key is not found
 
 **Returns:**
@@ -651,7 +777,7 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-print_r($request->getCookie());
+$cart_id = $request->getCookie('cart_id');
 ```
 
 ## hasCookie
@@ -680,15 +806,37 @@ if ($request->hasCookie('cart_id')) {
 }
 ```
 
+## getHeaders
+
+**Description:**
+
+Get the entire request headers array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+print_r($request->getHeaders());
+```
+
 ## getHeader
 
 **Description:**
 
-Returns value of single header array key in dot notation or entire array, with optional default value.
+Returns value of single header array key (case-insensitive) in dot notation, with optional default value.
 
 **Parameters:**
 
-- `$key = NULL` (string|null)
+- `$key` (string)
 - `$default = NULL` (mixed): Default value to return if array key is not found
 
 **Returns:**
@@ -702,7 +850,7 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-print_r($request->getHeader());
+$content_type = $request->getHeader('Content-Type');
 ```
 
 ## hasHeader

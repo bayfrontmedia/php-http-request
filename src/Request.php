@@ -274,34 +274,25 @@ class Request
      */
 
     /**
-     * Returns value of array key in dot notation or entire array, with optional default value.
+     * Get the entire `$_FILES` array.
      *
-     * @param array $array
-     * @param string|null $key
-     * @param mixed $default
-     * @return mixed
+     * @return array
      */
-    private static function fromArray(array $array, ?string $key, mixed $default): mixed
+    public function getUploadedFiles(): array
     {
-
-        if (NULL === $key) { // Return the entire array
-            return $array;
-        }
-
-        return Arr::get($array, $key, $default); // Return a specific key
-
+        return $this->files;
     }
 
     /**
-     * Returns value of single `$_FILES` array key in dot notation or entire array, with optional default value.
+     * Returns value of single `$_FILES` array key in dot notation, with optional default value.
      *
-     * @param string|null $key
-     * @param mixed|null $default Default value to return if array key is not found
+     * @param string $key
+     * @param mixed $default Default value to return if array key is not found
      * @return mixed
      */
-    public function getFile(?string $key = NULL, mixed $default = NULL): mixed
+    public function getUploadedFile(string $key, mixed $default = NULL): mixed
     {
-        return self::fromArray($this->files, $key, $default);
+        return Arr::get($this->files, $key, $default);
     }
 
     /**
@@ -310,21 +301,31 @@ class Request
      * @param string $key
      * @return bool
      */
-    public function hasFile(string $key): bool
+    public function hasUploadedFile(string $key): bool
     {
-        return NULL !== $this->getFile($key);
+        return NULL !== $this->getUploadedFile($key);
     }
 
     /**
-     * Returns value of single `$_GET` array key in dot notation or entire array, with optional default value.
+     * Get the entire `$_GET` array.
      *
-     * @param string|null $key
-     * @param mixed|null $default Default value to return if array key is not found
+     * @return array
+     */
+    public function getQueryParams(): array
+    {
+        return $this->get;
+    }
+
+    /**
+     * Returns value of single `$_GET` array key in dot notation, with optional default value.
+     *
+     * @param string $key
+     * @param mixed $default Default value to return if array key is not found
      * @return mixed
      */
-    public function getQuery(?string $key = NULL, mixed $default = NULL): mixed
+    public function getQuery(string $key, mixed $default = NULL): mixed
     {
-        return self::fromArray($this->get, $key, $default);
+        return Arr::get($this->get, $key, $default);
     }
 
     /**
@@ -339,15 +340,25 @@ class Request
     }
 
     /**
-     * Returns value of single `$_POST` array key in dot notation or entire array, with optional default value.
+     * Get the entire `$_POST` array.
      *
-     * @param string|null $key
+     * @return array
+     */
+    public function getPostParams(): array
+    {
+        return $this->post;
+    }
+
+    /**
+     * Returns value of single `$_POST` array key in dot notation, with optional default value.
+     *
+     * @param string $key
      * @param mixed|null $default Default value to return if array key is not found
      * @return mixed
      */
-    public function getPost(?string $key = NULL, mixed $default = NULL): mixed
+    public function getPost(string $key, mixed $default = NULL): mixed
     {
-        return self::fromArray($this->post, $key, $default);
+        return Arr::get($this->post, $key, $default);
     }
 
     /**
@@ -362,15 +373,25 @@ class Request
     }
 
     /**
-     * Returns value of single `$_SERVER` array key in dot notation or entire array, with optional default value.
+     * Get the entire `$_SERVER` array.
      *
-     * @param string|null $key
-     * @param mixed|null $default Default value to return if array key is not found
+     * @return array
+     */
+    public function getServerParams(): array
+    {
+        return $this->server;
+    }
+
+    /**
+     * Returns value of single `$_SERVER` array key in dot notation, with optional default value.
+     *
+     * @param string $key
+     * @param mixed $default Default value to return if array key is not found
      * @return mixed
      */
-    public function getServer(?string $key = NULL, mixed $default = NULL): mixed
+    public function getServer(string $key, mixed $default = NULL): mixed
     {
-        return self::fromArray($this->server, $key, $default);
+        return Arr::get($this->server, $key, $default);
     }
 
     /**
@@ -385,15 +406,25 @@ class Request
     }
 
     /**
-     * Returns value of single `$_COOKIE` array key in dot notation or entire array, with optional default value.
+     * Get the entire `$_COOKIE` array.
      *
-     * @param string|null $key
-     * @param mixed|null $default Default value to return if array key is not found
+     * @return array
+     */
+    public function getCookieParams(): array
+    {
+        return $this->cookie;
+    }
+
+    /**
+     * Returns value of single `$_COOKIE` array key in dot notation, with optional default value.
+     *
+     * @param string $key
+     * @param mixed $default Default value to return if array key is not found
      * @return mixed
      */
-    public function getCookie(?string $key = NULL, mixed $default = NULL): mixed
+    public function getCookie(string $key, mixed $default = NULL): mixed
     {
-        return self::fromArray($this->cookie, $key, $default);
+        return Arr::get($this->cookie, $key, $default);
     }
 
     /**
@@ -408,15 +439,25 @@ class Request
     }
 
     /**
-     * Returns value of single header array key (case-insensitive) in dot notation or entire array, with optional default value.
+     * Get the entire request headers array.
      *
-     * @param string|null $key
-     * @param mixed|null $default Default value to return if array key is not found
+     * @return array
+     */
+    public function getHeaders(): array
+    {
+        return $this->headers;
+    }
+
+    /**
+     * Returns value of single header array key (case-insensitive) in dot notation, with optional default value.
+     *
+     * @param string $key
+     * @param mixed $default Default value to return if array key is not found
      * @return mixed
      */
-    public function getHeader(?string $key = NULL, mixed $default = NULL): mixed
+    public function getHeader(string $key, mixed $default = NULL): mixed
     {
-        return self::fromArray($this->headers, NULL === $key ? NULL : strtolower($key), $default);
+        return Arr::get($this->headers, strtolower($key), $default);
     }
 
     /**
@@ -999,7 +1040,7 @@ class Request
 
         // Query
 
-        $return[self::PART_QUERY] = $this->getQuery() ?? [];
+        $return[self::PART_QUERY] = $this->getQueryParams() ?? [];
 
         // Use the original query string to avoid re-encoding or reordering
 
