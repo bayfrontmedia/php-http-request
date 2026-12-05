@@ -37,8 +37,8 @@
     "preferred-install": "dist"
   },
   "require": {
-    "php": "^8.0",
-    "bayfrontmedia/php-array-helpers": "^2.0"
+    "php": "^8.4",
+    "bayfrontmedia/php-array-helpers": "^2.2"
   },
   "autoload": {
     "psr-4": {

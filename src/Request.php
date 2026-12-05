@@ -15,24 +15,22 @@ class Request
 
     // Valid request methods
 
-    public const METHOD_CONNECT = 'CONNECT';
-    public const METHOD_DELETE = 'DELETE';
-    public const METHOD_GET = 'GET';
-    public const METHOD_HEAD = 'HEAD';
-    public const METHOD_OPTIONS = 'OPTIONS';
-    public const METHOD_PATCH = 'PATCH';
-    public const METHOD_POST = 'POST';
-    public const METHOD_PUT = 'PUT';
-    public const METHOD_TRACE = 'TRACE';
+    public const string METHOD_CONNECT = 'CONNECT';
+    public const string METHOD_DELETE = 'DELETE';
+    public const string METHOD_GET = 'GET';
+    public const string METHOD_HEAD = 'HEAD';
+    public const string METHOD_OPTIONS = 'OPTIONS';
+    public const string METHOD_PATCH = 'PATCH';
+    public const string METHOD_POST = 'POST';
+    public const string METHOD_PUT = 'PUT';
+    public const string METHOD_TRACE = 'TRACE';
 
     /**
      * Returns valid request method with a fallback to GET.
      *
      * @param string $method
-     *
      * @return string
      */
-
     public static function validateMethod(string $method): string
     {
 
@@ -50,7 +48,6 @@ class Request
      *
      * @return string
      */
-
     public static function getMethod(): string
     {
         return self::validateMethod(self::getServer('REQUEST_METHOD', 'GET'));
@@ -61,7 +58,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isConnect(): bool
     {
         return self::getMethod() == self::METHOD_CONNECT;
@@ -72,7 +68,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isDelete(): bool
     {
         return self::getMethod() == self::METHOD_DELETE;
@@ -83,7 +78,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isGet(): bool
     {
         return self::getMethod() == self::METHOD_GET;
@@ -94,7 +88,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isHead(): bool
     {
         return self::getMethod() == self::METHOD_HEAD;
@@ -105,7 +98,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isOptions(): bool
     {
         return self::getMethod() == self::METHOD_OPTIONS;
@@ -116,7 +108,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isPatch(): bool
     {
         return self::getMethod() == self::METHOD_PATCH;
@@ -127,7 +118,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isPost(): bool
     {
         return self::getMethod() == self::METHOD_POST;
@@ -138,7 +128,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isPut(): bool
     {
         return self::getMethod() == self::METHOD_PUT;
@@ -149,7 +138,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isTrace(): bool
     {
         return self::getMethod() == self::METHOD_TRACE;
@@ -161,17 +149,22 @@ class Request
      * |--------------------------------------------------------------------------
      */
 
+    private const string TYPE_COOKIE = 'COOKIE';
+    private const string TYPE_FILE = 'FILE';
+    private const string TYPE_GET = 'GET';
+    private const string TYPE_POST = 'POST';
+    private const string TYPE_SERVER = 'SERVER';
+    private const string TYPE_HEADER = 'HEADER';
+
     /**
      * Returns value of request type array key in dot notation or entire array, with optional default value.
      *
      * @param string $type (COOKIE, FILE, GET, POST, SERVER, HEADER)
      * @param string|null $key
-     * @param null $default
-     *
+     * @param mixed $default
      * @return mixed
      */
-
-    private static function _getType(string $type, ?string $key = NULL, $default = NULL): mixed
+    private static function _getType(string $type, ?string $key = NULL, mixed $default = NULL): mixed
     {
 
         // -------------------- Get correct type --------------------
@@ -182,7 +175,7 @@ class Request
 
         switch ($type) {
 
-            case 'COOKIE':
+            case self::TYPE_COOKIE:
 
                 if (isset($_COOKIE)) {
                     $array = $_COOKIE;
@@ -190,7 +183,7 @@ class Request
 
                 break;
 
-            case 'FILE':
+            case self::TYPE_FILE:
 
                 if (isset($_FILES)) {
                     $array = $_FILES;
@@ -198,7 +191,7 @@ class Request
 
                 break;
 
-            case 'GET':
+            case self::TYPE_GET:
 
                 if (isset($_GET)) {
                     $array = $_GET;
@@ -206,7 +199,7 @@ class Request
 
                 break;
 
-            case 'POST':
+            case self::TYPE_POST:
 
                 if (isset($_POST)) {
                     $array = $_POST;
@@ -214,7 +207,7 @@ class Request
 
                 break;
 
-            case 'SERVER':
+            case self::TYPE_SERVER:
 
                 if (isset($_SERVER)) {
                     $array = $_SERVER;
@@ -222,7 +215,7 @@ class Request
 
                 break;
 
-            case 'HEADER':
+            case self::TYPE_HEADER:
 
                 if (function_exists('getallheaders')) {
                     $array = getallheaders();
@@ -255,23 +248,19 @@ class Request
      *
      * @param string|null $key
      * @param mixed|null $default (Default value to return if array key is not found)
-     *
      * @return mixed
      */
-
     public static function getFile(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType('FILE', $key, $default);
+        return self::_getType(self::TYPE_FILE, $key, $default);
     }
 
     /**
      * Checks if $_FILES array key exists in dot notation.
      *
      * @param string $key
-     *
      * @return bool
      */
-
     public static function hasFile(string $key): bool
     {
         return (bool)self::getFile($key);
@@ -282,23 +271,19 @@ class Request
      *
      * @param string|null $key
      * @param mixed|null $default (Default value to return if array key is not found)
-     *
      * @return mixed
      */
-
     public static function getQuery(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType('GET', $key, $default);
+        return self::_getType(self::TYPE_GET, $key, $default);
     }
 
     /**
      * Checks if $_GET array key exists in dot notation.
      *
      * @param string $key
-     *
      * @return bool
      */
-
     public static function hasQuery(string $key): bool
     {
         return (bool)self::getQuery($key);
@@ -309,23 +294,19 @@ class Request
      *
      * @param string|null $key
      * @param mixed|null $default (Default value to return if array key is not found)
-     *
      * @return mixed
      */
-
     public static function getPost(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType('POST', $key, $default);
+        return self::_getType(self::TYPE_POST, $key, $default);
     }
 
     /**
      * Checks if $_POST array key exists in dot notation.
      *
      * @param string $key
-     *
      * @return bool
      */
-
     public static function hasPost(string $key): bool
     {
         return (bool)self::getPost($key);
@@ -336,23 +317,19 @@ class Request
      *
      * @param string|null $key
      * @param mixed|null $default (Default value to return if array key is not found)
-     *
      * @return mixed
      */
-
     public static function getServer(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType('SERVER', $key, $default);
+        return self::_getType(self::TYPE_SERVER, $key, $default);
     }
 
     /**
      * Checks if $_SERVER array key exists in dot notation.
      *
      * @param string $key
-     *
      * @return bool
      */
-
     public static function hasServer(string $key): bool
     {
         return (bool)self::getServer($key);
@@ -363,23 +340,19 @@ class Request
      *
      * @param string|null $key
      * @param mixed|null $default (Default value to return if array key is not found)
-     *
      * @return mixed
      */
-
     public static function getCookie(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType('COOKIE', $key, $default);
+        return self::_getType(self::TYPE_COOKIE, $key, $default);
     }
 
     /**
      * Checks if $_COOKIE array key exists in dot notation.
      *
      * @param string $key
-     *
      * @return bool
      */
-
     public static function hasCookie(string $key): bool
     {
         return (bool)self::getCookie($key);
@@ -390,23 +363,19 @@ class Request
      *
      * @param string|null $key
      * @param mixed|null $default (Default value to return if array key is not found)
-     *
      * @return mixed
      */
-
     public static function getHeader(?string $key = NULL, mixed $default = NULL): mixed
     {
-        return self::_getType('HEADER', $key, $default);
+        return self::_getType(self::TYPE_HEADER, $key, $default);
     }
 
     /**
      * Checks if header array key exists in dot notation.
      *
      * @param string $key
-     *
      * @return bool
      */
-
     public static function hasHeader(string $key): bool
     {
         return (bool)self::getHeader($key);
@@ -417,7 +386,6 @@ class Request
      *
      * @return string
      */
-
     public static function getBody(): string
     {
         return file_get_contents('php://input');
@@ -428,7 +396,6 @@ class Request
      *
      * @return bool
      */
-
     public static function hasBody(): bool
     {
         return (bool)self::getBody();
@@ -445,7 +412,6 @@ class Request
      *
      * @return string|null
      */
-
     public static function getUserAgent(): ?string
     {
         return self::getServer('HTTP_USER_AGENT');
@@ -456,7 +422,6 @@ class Request
      *
      * @return mixed (string|null)
      */
-
     public static function getReferer(): mixed
     {
         return self::getServer('HTTP_REFERER');
@@ -466,10 +431,8 @@ class Request
      * Returns the most probable IP of client with optional default value.
      *
      * @param string $default (Default IP address to return if none detected)
-     *
      * @return string
      */
-
     public static function getIp(string $default = ''): string
     {
 
@@ -520,7 +483,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isCli(): bool
     {
 
@@ -541,7 +503,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isJson(): bool
     {
         return str_contains(strtolower(self::getHeader('Content-Type', '')), 'json');
@@ -552,7 +513,6 @@ class Request
      *
      * @return bool
      */
-
     public static function wantsJson(): bool
     {
         return str_contains(strtolower(self::getHeader('Accept', '')), 'json');
@@ -563,7 +523,6 @@ class Request
      *
      * @return bool
      */
-
     public static function isHttps(): bool
     {
 
@@ -580,14 +539,14 @@ class Request
      * Valid request parts used in getRequest method
      */
 
-    public const PART_METHOD = 'method';
-    public const PART_PROTOCOL = 'protocol';
-    public const PART_HOST = 'host';
-    public const PART_PATH = 'path';
-    public const PART_QUERY = 'query';
-    public const PART_QUERY_STRING = 'query_string';
-    public const PART_URL = 'url';
-    public const PART_FULL_URL = 'full_url';
+    public const string PART_METHOD = 'method';
+    public const string PART_PROTOCOL = 'protocol';
+    public const string PART_HOST = 'host';
+    public const string PART_PATH = 'path';
+    public const string PART_QUERY = 'query';
+    public const string PART_QUERY_STRING = 'query_string';
+    public const string PART_URL = 'url';
+    public const string PART_FULL_URL = 'full_url';
 
     /**
      * Returns array containing details of the client's request, or string of a specific part of the request.
@@ -607,7 +566,6 @@ class Request
      *
      * @return mixed (array|string)
      */
-
     public static function getRequest(string $part = ''): mixed
     {
 
@@ -677,10 +635,8 @@ class Request
      * Returns current URL.
      *
      * @param bool $include_query (Include the query string, if existing)
-     *
      * @return string
      */
-
     public static function getUrl(bool $include_query = false): string
     {
 
