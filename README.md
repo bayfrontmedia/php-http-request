@@ -6,6 +6,7 @@ Easily handle data from incoming HTTP requests.
 - [Author](#author)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Tests](#tests)
 - [Usage](#usage)
 
 ## License
@@ -27,6 +28,14 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ```
 composer require bayfrontmedia/php-http-request
+```
+
+## Tests
+
+```
+composer install
+composer test
+composer analyse
 ```
 
 ## Usage
@@ -57,16 +66,16 @@ composer require bayfrontmedia/php-http-request
 - [getQueryParams](#getqueryparams)
 - [getQuery](#getquery)
 - [hasQuery](#hasquery)
-- getPostParams](#getpostparams)
+- [getPostParams](#getpostparams)
 - [getPost](#getpost)
 - [hasPost](#haspost)
-- getServerParams](#getserverparams)
+- [getServerParams](#getserverparams)
 - [getServer](#getserver)
 - [hasServer](#hasserver)
-- getCookieParams](#getcookieparams)
+- [getCookieParams](#getcookieparams)
 - [getCookie](#getcookie)
 - [hasCookie](#hascookie)
-- getHeaders](#getheaders)
+- [getHeaders](#getheaders)
 - [getHeader](#getheader)
 - [hasHeader](#hasheader)
 - [getBody](#getbody)
@@ -104,19 +113,31 @@ a load balancer or reverse proxy, this must be set.
 - `$trusted_proxies = []` (array): Exact IP addresses or CIDR ranges (IPv4 or IPv6) whose forwarded headers are trusted. 
   Use `*` to trust all
 - `$allowed_hosts = []` (array): Allowed hostnames, without port. 
-  When set, a `Host` header not in this list is replaced by the first allowed host
+  When set, a host not in this list is replaced by the first allowed host
 - `$ip_headers = ['X-Forwarded-For']` (array): Headers (names or `$_SERVER` keys), in order of priority, 
   used to detect the client IP address. Include `Forwarded` to parse the RFC 7239 header, 
   which is then also preferred for the protocol and host
-- `$ignore_private_ips = false` (bool): Skip private and reserved IP addresses found in forwarded headers. 
-  Do not enable for applications used on an internal network
-- `$server = null` (array|null)
-- `$get = null` (array|null)
-- `$post = null` (array|null)
-- `$cookie = null` (array|null)
-- `$files = null` (array|null)
-- `$body = null` (string|null)
-- `$headers = null` (array|null)
+- `$ignore_private_ips = false` (bool): Treat private and reserved IP addresses found in forwarded headers as proxies, skipping them. 
+  Do not enable for applications used on an internal network, as a client with a private address could then spoof its IP
+- `$server = null` (array|null): `$_SERVER` array. `REMOTE_ADDR`, `HTTPS`, `SERVER_NAME`, `REQUEST_METHOD`, 
+  `REQUEST_URI` and `QUERY_STRING` are read from here
+- `$get = null` (array|null): `$_GET` array
+- `$post = null` (array|null): `$_POST` array
+- `$cookie = null` (array|null): `$_COOKIE` array
+- `$files = null` (array|null): `$_FILES` array
+- `$body = null` (string|null): Request body. When `null`, it is read from `php://input` when first needed
+- `$headers = null` (array|null): Request headers (case-insensitive keys). When `null`, they are taken from the current request, 
+  or built from the `HTTP_*` keys of `$server` when `$server` is given. All headers, including forwarded headers, are read from here
+
+**Throws:**
+
+- `InvalidArgumentException`: If a trusted proxy is not a valid IP address or CIDR range
+
+In production, set `$allowed_hosts` so that absolute URLs (e.g. in password reset emails) cannot be built 
+from a `Host` header chosen by the client.
+
+When forwarded headers contain several values, the protocol and host are taken from the same hop as the client's IP address, 
+so values prepended by the client are ignored.
 
 **Example:**
 
@@ -185,7 +206,10 @@ $method = Request::validateMethod($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 **Description:**
 
-Returns current request method.
+Returns current request method in uppercase.
+
+Unlike [validateMethod](#validatemethod), a method without a `METHOD_*` constant (e.g. `PROPFIND`) is returned as-is 
+instead of being replaced by `GET`. Falls back to `GET` only when the method is missing or invalid.
 
 **Parameters:**
 
@@ -472,7 +496,7 @@ Returns value of single `$_FILES` array key in dot notation, with optional defau
 **Parameters:**
 
 - `$key` (string)
-- `$default = NULL` (mixed): Default value to return if array key is not found
+- `$default = null` (mixed): Default value to return if array key is not found
 
 **Returns:**
 
@@ -492,7 +516,7 @@ print_r($request->getUploadedFile('profile_photo'));
 
 **Description:**
 
-Checks if `$_FILES` array key exists in dot notation.
+Checks if `$_FILES` array key exists in dot notation and is not `null`.
 
 **Parameters:**
 
@@ -509,7 +533,7 @@ use Bayfront\HttpRequest\Request;
 
 $request = new Request();
 
-if ($request->hasFile('profile_photo')) {
+if ($request->hasUploadedFile('profile_photo')) {
     // Do something
 }
 ```
@@ -528,6 +552,8 @@ Get the entire `$_GET` array.
 
 - (array)
 
+**Example:**
+
 ```php
 use Bayfront\HttpRequest\Request;
 
@@ -545,7 +571,7 @@ Returns value of single `$_GET` array key in dot notation, with optional default
 **Parameters:**
 
 - `$key` (string)
-- `$default = NULL` (mixed): Default value to return if array key is not found
+- `$default = null` (mixed): Default value to return if array key is not found
 
 **Returns:**
 
@@ -565,7 +591,7 @@ $page = $request->getQuery('page');
 
 **Description:**
 
-Checks if `$_GET` array key exists in dot notation.
+Checks if `$_GET` array key exists in dot notation and is not `null`.
 
 **Parameters:**
 
@@ -601,6 +627,8 @@ Get the entire `$_POST` array.
 
 - (array)
 
+**Example:**
+
 ```php
 use Bayfront\HttpRequest\Request;
 
@@ -618,7 +646,7 @@ Returns value of single `$_POST` array key in dot notation, with optional defaul
 **Parameters:**
 
 - `$key` (string)
-- `$default = NULL` (mixed): Default value to return if array key is not found
+- `$default = null` (mixed): Default value to return if array key is not found
 
 **Returns:**
 
@@ -638,7 +666,7 @@ $name = $request->getPost('username');
 
 **Description:**
 
-Checks if `$_POST` array key exists in dot notation.
+Checks if `$_POST` array key exists in dot notation and is not `null`.
 
 **Parameters:**
 
@@ -674,6 +702,8 @@ Get the entire `$_SERVER` array.
 
 - (array)
 
+**Example:**
+
 ```php
 use Bayfront\HttpRequest\Request;
 
@@ -691,7 +721,7 @@ Returns value of single `$_SERVER` array key in dot notation, with optional defa
 **Parameters:**
 
 - `$key` (string)
-- `$default = NULL` (mixed): Default value to return if array key is not found
+- `$default = null` (mixed): Default value to return if array key is not found
 
 **Returns:**
 
@@ -711,7 +741,7 @@ $server_name = $request->getServer('SERVER_NAME');
 
 **Description:**
 
-Checks if `$_SERVER` array key exists in dot notation.
+Checks if `$_SERVER` array key exists in dot notation and is not `null`.
 
 **Parameters:**
 
@@ -747,6 +777,8 @@ Get the entire `$_COOKIE` array.
 
 - (array)
 
+**Example:**
+
 ```php
 use Bayfront\HttpRequest\Request;
 
@@ -764,7 +796,7 @@ Returns value of single `$_COOKIE` array key in dot notation, with optional defa
 **Parameters:**
 
 - `$key` (string)
-- `$default = NULL` (mixed): Default value to return if array key is not found
+- `$default = null` (mixed): Default value to return if array key is not found
 
 **Returns:**
 
@@ -784,7 +816,7 @@ $cart_id = $request->getCookie('cart_id');
 
 **Description:**
 
-Checks if `$_COOKIE` array key exists in dot notation.
+Checks if `$_COOKIE` array key exists in dot notation and is not `null`.
 
 **Parameters:**
 
@@ -810,7 +842,7 @@ if ($request->hasCookie('cart_id')) {
 
 **Description:**
 
-Get the entire request headers array.
+Get the entire request headers array, with lowercase keys.
 
 **Parameters:**
 
@@ -819,6 +851,8 @@ Get the entire request headers array.
 **Returns:**
 
 - (array)
+
+**Example:**
 
 ```php
 use Bayfront\HttpRequest\Request;
@@ -832,12 +866,12 @@ print_r($request->getHeaders());
 
 **Description:**
 
-Returns value of single header array key (case-insensitive) in dot notation, with optional default value.
+Returns value of a single header (case-insensitive), with optional default value.
 
 **Parameters:**
 
 - `$key` (string)
-- `$default = NULL` (mixed): Default value to return if array key is not found
+- `$default = null` (mixed): Default value to return if header is not found
 
 **Returns:**
 
@@ -857,7 +891,7 @@ $content_type = $request->getHeader('Content-Type');
 
 **Description:**
 
-Checks if header array key exists in dot notation.
+Checks if header (case-insensitive) exists and is not `null`.
 
 **Parameters:**
 
@@ -938,7 +972,7 @@ Returns the decoded JSON content body of a request, or `NULL` if the body is emp
 **Parameters:**
 
 - `$assoc = true` (bool): Return objects as associative arrays
-- `$throw = false` (bool): Throw a `JsonException` on invalid JSON
+- `$throw = false` (bool): Throw a `JsonException` on invalid JSON instead
 
 **Returns:**
 
@@ -964,15 +998,15 @@ if ($request->isJson()) {
 
 **Description:**
 
-Returns client's user agent.
+Returns client's user agent with optional default value.
 
 **Parameters:**
 
-- None
+- `$default = ''` (string): Default user agent to return if none exists
 
 **Returns:**
 
-- (string|null)
+- (string)
 
 **Example:**
 
@@ -988,15 +1022,15 @@ echo $request->getUserAgent();
 
 **Description:**
 
-Returns client's referring URL.
+Returns client's referring URL with optional default value.
 
 **Parameters:**
 
-- None
+- `$default = ''` (string): Default referring URL to return if none exists
 
 **Returns:**
 
-- (string|null)
+- (string)
 
 **Example:**
 
@@ -1012,9 +1046,12 @@ echo $request->getReferer();
 
 **Description:**
 
-Returns the request host, validated against the allowed hosts (if set). 
-Behind a [trusted proxy](#construction), `X-Forwarded-Host` (or `Forwarded`, if enabled via [`ip_headers`](#construction)) 
-in the constructor is used. Falls back to `SERVER_NAME` when no `Host` header exists.
+Returns the request host, validated against allowed hosts (if set).
+
+Behind a [trusted proxy](#construction), `X-Forwarded-Host` (or `Forwarded`, if enabled via [`ip_headers`](#construction) in the constructor) is used.
+Falls back to `SERVER_NAME` when no `Host` header exists.
+A host that is not a valid hostname or IP address (with optional port) is treated as not allowed,
+and an empty string is returned if no allowed hosts are set.
 
 **Parameters:**
 
@@ -1040,8 +1077,10 @@ echo $request->getHost();
 
 Returns the most probable IP of client with optional default value.
 
-The address is normalized (no port, IPv4 mapped IPv6 converted to IPv4).
+The address is normalized (no port, IPv4-mapped IPv6 converted to IPv4).
 Forwarded headers are only used when the connection is from a [trusted proxy](#construction) as defined in the constructor.
+Each forwarded chain is walked from the right, skipping trusted proxies. When a header yields no valid address,
+the next header in [`ip_headers`](#construction) is used, then `REMOTE_ADDR`.
 Loopback addresses are returned as-is (e.g. `::1`); use [isLocalhost](#islocalhost) to detect them. 
 At most the last 10 addresses of a forwarded chain are evaluated.
 
@@ -1095,6 +1134,9 @@ if ($request->isLocalhost()) {
 
 Is the request originating from the command line.
 
+The PHP built-in web server (`cli-server`) is not considered the command line.
+This method is static.
+
 **Parameters:**
 
 - None
@@ -1108,9 +1150,7 @@ Is the request originating from the command line.
 ```php
 use Bayfront\HttpRequest\Request;
 
-$request = new Request();
-
-if ($request->isCli()) {
+if (Request::isCli()) {
     // Do something
 }
 ```
@@ -1119,7 +1159,7 @@ if ($request->isCli()) {
 
 **Description:**
 
-Is the `Content-Type` header for this request JSON.
+Is the `Content-Type` header for this request JSON (`application/json` or a `+json` media type).
 
 **Parameters:**
 
@@ -1145,7 +1185,9 @@ if ($request->isJson()) {
 
 **Description:**
 
-Does the `Accept` header for this request expect JSON.
+Does the `Accept` header for this request expect JSON (`application/json` or a `+json` media type).
+
+Media ranges with a quality of `0` are ignored, as are wildcards.
 
 **Parameters:**
 
@@ -1208,7 +1250,7 @@ The array keys correspond to the `PART_*` constants, which are:
 - `Request::PART_PROTOCOL`
 - `Request::PART_HOST`
 - `Request::PART_PATH`
-- `Request::PART_QUERY`
+- `Request::PART_QUERY` (array)
 - `Request::PART_QUERY_STRING`
 - `Request::PART_URL`
 - `Request::PART_FULL_URL`
@@ -1235,7 +1277,7 @@ $request_parts = $request->getRequestParts();
 
 **Description:**
 
-Returns the value of a specific part of the request.
+Returns the value of a specific part of the request, or an empty string if the part is invalid.
 
 Valid `$part` values include any of the `PART_*` constants, which are:
 
@@ -1243,18 +1285,28 @@ Valid `$part` values include any of the `PART_*` constants, which are:
 - `Request::PART_PROTOCOL`
 - `Request::PART_HOST`
 - `Request::PART_PATH`
-- `Request::PART_QUERY`
+- `Request::PART_QUERY` (returns an array)
 - `Request::PART_QUERY_STRING`
 - `Request::PART_URL`
 - `Request::PART_FULL_URL`
 
 **Parameters:**
 
-- `$part` (string): Which part of the request to return. Defaults to an empty string.
+- `$part` (string): Which part of the request to return
 
 **Returns:**
 
-- (string)
+- (string|array)
+
+**Example:**
+
+```php
+use Bayfront\HttpRequest\Request;
+
+$request = new Request();
+
+$path = $request->getRequestPart(Request::PART_PATH);
+```
 
 ## getUrl
 

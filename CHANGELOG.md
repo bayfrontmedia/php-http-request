@@ -15,36 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [4.0.0] - Upcoming
 
-### Added
-
-- Constructor accepting request data and configuration
-  (`trusted_proxies`, `allowed_hosts`, `ip_headers`, `ignore_private_ips`)
-- Added new methods:
-  - `getHost`
-  - `getJson`
-  - `isLocalhost`
-- Header fallback built from `$_SERVER` when `getallheaders()` is unavailable
-
 ### Changed
 
-- `Request` is now an instantiable class instead of static methods (except `validateMethod`)
-- Updated minimum PHP version to 8.4
-- `getIp` and `isHttps` no longer trust forwarded headers unless `REMOTE_ADDR` is a trusted proxy
-- `isHttps` no longer assumes port 443 is HTTPS
-- `getIp` returns a normalized address (no port, IPv4-mapped IPv6 converted) and no longer returns `localhost` for `::1`; use `isLocalhost`
-- `getIp` only reads `X-Forwarded-For` by default (no longer `Client-IP`, `X-Cluster-Client-IP` or `Forwarded-For`); use the `ip_headers` option to change
-- `getHost` honors `X-Forwarded-Host` from trusted proxies
-- `getIp` evaluates at most the last 10 forwarded addresses
-- All `has*()` methods now check for non-null rather than truthiness
-  A value of `0` or `false` will now return `true` for `has*()` methods, as these are valid values
-- Header lookups are now case-insensitive
-- Headers are now resolved once and cached on the instance to improve performance
-- Methods `isJson()` and `wantsJson()` now cast the header to a string, so they no longer throw a `TypeError`
-  when the header is missing
-- Method `getBody()` now reads `php://input` once, caches it, and returns `''` on failure
-- Method `getRequest()` query string now comes from `QUERY_STRING` server variable, rather than `REQUEST_URI`, 
-  so it isn't re-encoded or reordered
-- Method `isCli()` now relies only on `php_sapi_name()`
+- Complete refactor
 
 ## [3.1.2] - 2024.12.25
 

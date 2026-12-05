@@ -1,8 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Bayfront\HttpRequest;
 
 use Bayfront\ArrayHelpers\Arr;
+use InvalidArgumentException;
 use JsonException;
 
 class Request
@@ -18,16 +21,26 @@ class Request
 
     private const int MAX_FORWARDED_HOPS = 10;
 
+    // Binary prefix of IPv4-mapped IPv6 addresses (::ffff:0:0/96)
+
+    private const string MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
+
+    // Valid host (hostname or bracketed IPv6) with optional port
+
+    private const string HOST_PATTERN = '/^(?:[a-z0-9_](?:[a-z0-9_.\-]*[a-z0-9_])?|\[[0-9a-f:.]+])(?::\d{1,5})?$/i';
+
     private readonly array $server;
     private readonly array $get;
     private readonly array $post;
     private readonly array $cookie;
     private readonly array $files;
     private readonly array $headers;
-    private readonly array $trusted_proxies;
+    private readonly bool $trust_all_proxies;
+    private readonly array $trusted_proxies; // List of [binary subnet, prefix bits]
     private readonly array $allowed_hosts;
-    private readonly array $ip_headers;
+    private readonly array $ip_headers; // Lowercase header names
     private ?string $body;
+    private array $cache = [];
 
     /**
      * Any request data left as NULL is taken from the current request (superglobals and php://input).
@@ -38,16 +51,17 @@ class Request
      * If your application is behind a load balancer or reverse proxy, this must be set.
      *
      * @param array $trusted_proxies Exact IPs or CIDR ranges (IPv4 or IPv6) whose forwarded headers are trusted. Use "*" to trust all
-     * @param array $allowed_hosts Allowed hostnames, without port. When set, a `Host` header not in this list is replaced by the first allowed host
+     * @param array $allowed_hosts Allowed hostnames, without port. When set, a host not in this list is replaced by the first allowed host
      * @param array $ip_headers Headers (names or `$_SERVER` keys), in order of priority, used to detect the client IP address. Include "Forwarded" to parse the RFC 7239 header, which is then also preferred for the protocol and host
-     * @param bool $ignore_private_ips Skip private and reserved IP addresses found in forwarded headers. Do not enable for applications used on an internal network
-     * @param array|null $server
-     * @param array|null $get
-     * @param array|null $post
-     * @param array|null $cookie
-     * @param array|null $files
-     * @param string|null $body
-     * @param array|null $headers
+     * @param bool $ignore_private_ips Treat private and reserved IP addresses found in forwarded headers as proxies, skipping them. Do not enable for applications used on an internal network, as a client with a private address could then spoof its IP
+     * @param array|null $server `$_SERVER` array. `REMOTE_ADDR`, `HTTPS`, `SERVER_NAME`, `REQUEST_METHOD`, `REQUEST_URI` and `QUERY_STRING` are read from here
+     * @param array|null $get `$_GET` array
+     * @param array|null $post `$_POST` array
+     * @param array|null $cookie `$_COOKIE` array
+     * @param array|null $files `$_FILES` array
+     * @param string|null $body Request body. When NULL, it is read from php://input when first needed
+     * @param array|null $headers Request headers (case-insensitive keys). When NULL, they are taken from the current request, or built from the `HTTP_*` keys of `$server` when `$server` is given. All headers, including forwarded headers, are read from here
+     * @throws InvalidArgumentException If a trusted proxy is not a valid IP address or CIDR range
      */
     public function __construct(
         array                 $trusted_proxies = [],
@@ -64,14 +78,40 @@ class Request
     )
     {
 
-        $this->trusted_proxies = array_values($trusted_proxies);
-        $this->allowed_hosts = array_map('strtolower', array_values($allowed_hosts));
+        $trust_all = false;
+        $ranges = [];
 
-        $this->ip_headers = array_values(array_unique(array_map(function ($header) {
+        foreach ($trusted_proxies as $proxy) {
 
-            $header = strtoupper(str_replace('-', '_', trim((string)$header)));
+            $proxy = trim((string)$proxy);
 
-            return str_starts_with($header, 'HTTP_') ? $header : 'HTTP_' . $header;
+            if ($proxy === '*') {
+                $trust_all = true;
+                continue;
+            }
+
+            $range = self::parseRange($proxy);
+
+            if (NULL === $range) {
+                throw new InvalidArgumentException('Invalid trusted proxy: ' . $proxy);
+            }
+
+            $ranges[] = $range;
+
+        }
+
+        $this->trust_all_proxies = $trust_all;
+        $this->trusted_proxies = $ranges;
+
+        $this->allowed_hosts = array_values(array_filter(array_map(function ($host): string {
+            return strtolower(trim((string)$host));
+        }, $allowed_hosts)));
+
+        $this->ip_headers = array_values(array_unique(array_map(function ($header): string {
+
+            $header = strtolower(str_replace('_', '-', trim((string)$header)));
+
+            return str_starts_with($header, 'http-') ? substr($header, 5) : $header;
 
         }, $ip_headers)));
 
@@ -101,22 +141,55 @@ class Request
             return array_change_key_case(getallheaders());
         }
 
-        $server = $use_globals ? $_SERVER : ($this->server ?? []);
-
         $headers = [];
 
-        foreach ($server as $name => $value) {
+        foreach ($this->server as $name => $value) {
+
+            $name = (string)$name;
 
             if (str_starts_with($name, 'HTTP_')) {
-                $headers[str_replace('_', '-', strtolower(substr($name, 5)))] = $value;
-            } else if ($name === 'CONTENT_TYPE' || $name === 'CONTENT_LENGTH') {
-                $headers[str_replace('_', '-', strtolower($name))] = $value;
+                $name = substr($name, 5);
+            } else if ($name !== 'CONTENT_TYPE' && $name !== 'CONTENT_LENGTH') {
+                continue;
             }
+
+            $headers[str_replace('_', '-', strtolower($name))] = $value;
 
         }
 
         return $headers;
 
+    }
+
+    /**
+     * Returns a header as a string, joining multiple values with a comma, or NULL if not existing.
+     *
+     * @param string $name (Lowercase header name)
+     * @return string|null
+     */
+    private function getHeaderLine(string $name): ?string
+    {
+
+        $value = $this->headers[$name] ?? NULL;
+
+        if (is_array($value)) {
+            $value = implode(', ', array_filter($value, 'is_scalar'));
+        }
+
+        return is_scalar($value) ? (string)$value : NULL;
+
+    }
+
+    /**
+     * Returns a `$_SERVER` value as a string, or an empty string if not existing.
+     *
+     * @param string $key
+     * @return string
+     */
+    private function getServerString(string $key): string
+    {
+        $value = $this->server[$key] ?? '';
+        return is_scalar($value) ? (string)$value : '';
     }
 
     /*
@@ -168,13 +241,24 @@ class Request
     }
 
     /**
-     * Returns current request method.
+     * Returns current request method in uppercase.
+     *
+     * Unlike `validateMethod`, a method without a `METHOD_*` constant (e.g. `PROPFIND`) is returned as-is
+     * instead of being replaced by `GET`. Falls back to `GET` only when the method is missing or invalid.
      *
      * @return string
      */
     public function getMethod(): string
     {
-        return self::validateMethod((string)$this->getServer('REQUEST_METHOD', 'GET'));
+
+        $method = $this->server['REQUEST_METHOD'] ?? NULL;
+
+        if (is_string($method) && preg_match('/^[!#$%&\'*+\-.^_`|~0-9A-Za-z]+$/', $method)) {
+            return strtoupper($method);
+        }
+
+        return self::METHOD_GET;
+
     }
 
     /**
@@ -184,7 +268,7 @@ class Request
      */
     public function isConnect(): bool
     {
-        return $this->getMethod() == self::METHOD_CONNECT;
+        return $this->getMethod() === self::METHOD_CONNECT;
     }
 
     /**
@@ -194,7 +278,7 @@ class Request
      */
     public function isDelete(): bool
     {
-        return $this->getMethod() == self::METHOD_DELETE;
+        return $this->getMethod() === self::METHOD_DELETE;
     }
 
     /**
@@ -204,7 +288,7 @@ class Request
      */
     public function isGet(): bool
     {
-        return $this->getMethod() == self::METHOD_GET;
+        return $this->getMethod() === self::METHOD_GET;
     }
 
     /**
@@ -214,7 +298,7 @@ class Request
      */
     public function isHead(): bool
     {
-        return $this->getMethod() == self::METHOD_HEAD;
+        return $this->getMethod() === self::METHOD_HEAD;
     }
 
     /**
@@ -224,7 +308,7 @@ class Request
      */
     public function isOptions(): bool
     {
-        return $this->getMethod() == self::METHOD_OPTIONS;
+        return $this->getMethod() === self::METHOD_OPTIONS;
     }
 
     /**
@@ -234,7 +318,7 @@ class Request
      */
     public function isPatch(): bool
     {
-        return $this->getMethod() == self::METHOD_PATCH;
+        return $this->getMethod() === self::METHOD_PATCH;
     }
 
     /**
@@ -244,7 +328,7 @@ class Request
      */
     public function isPost(): bool
     {
-        return $this->getMethod() == self::METHOD_POST;
+        return $this->getMethod() === self::METHOD_POST;
     }
 
     /**
@@ -254,7 +338,7 @@ class Request
      */
     public function isPut(): bool
     {
-        return $this->getMethod() == self::METHOD_PUT;
+        return $this->getMethod() === self::METHOD_PUT;
     }
 
     /**
@@ -264,7 +348,7 @@ class Request
      */
     public function isTrace(): bool
     {
-        return $this->getMethod() == self::METHOD_TRACE;
+        return $this->getMethod() === self::METHOD_TRACE;
     }
 
     /*
@@ -296,7 +380,7 @@ class Request
     }
 
     /**
-     * Checks if `$_FILES` array key exists in dot notation.
+     * Checks if `$_FILES` array key exists in dot notation and is not NULL.
      *
      * @param string $key
      * @return bool
@@ -329,7 +413,7 @@ class Request
     }
 
     /**
-     * Checks if `$_GET` array key exists in dot notation.
+     * Checks if `$_GET` array key exists in dot notation and is not NULL.
      *
      * @param string $key
      * @return bool
@@ -353,7 +437,7 @@ class Request
      * Returns value of single `$_POST` array key in dot notation, with optional default value.
      *
      * @param string $key
-     * @param mixed|null $default Default value to return if array key is not found
+     * @param mixed $default Default value to return if array key is not found
      * @return mixed
      */
     public function getPost(string $key, mixed $default = NULL): mixed
@@ -362,7 +446,7 @@ class Request
     }
 
     /**
-     * Checks if `$_POST` array key exists in dot notation.
+     * Checks if `$_POST` array key exists in dot notation and is not NULL.
      *
      * @param string $key
      * @return bool
@@ -395,7 +479,7 @@ class Request
     }
 
     /**
-     * Checks if `$_SERVER` array key exists in dot notation.
+     * Checks if `$_SERVER` array key exists in dot notation and is not NULL.
      *
      * @param string $key
      * @return bool
@@ -428,7 +512,7 @@ class Request
     }
 
     /**
-     * Checks if `$_COOKIE` array key exists in dot notation.
+     * Checks if `$_COOKIE` array key exists in dot notation and is not NULL.
      *
      * @param string $key
      * @return bool
@@ -439,7 +523,7 @@ class Request
     }
 
     /**
-     * Get the entire request headers array.
+     * Get the entire request headers array, with lowercase keys.
      *
      * @return array
      */
@@ -449,19 +533,19 @@ class Request
     }
 
     /**
-     * Returns value of single header array key (case-insensitive) in dot notation, with optional default value.
+     * Returns value of a single header (case-insensitive), with optional default value.
      *
      * @param string $key
-     * @param mixed $default Default value to return if array key is not found
+     * @param mixed $default Default value to return if header is not found
      * @return mixed
      */
     public function getHeader(string $key, mixed $default = NULL): mixed
     {
-        return Arr::get($this->headers, strtolower($key), $default);
+        return $this->headers[strtolower($key)] ?? $default;
     }
 
     /**
-     * Checks if header array key exists in dot notation.
+     * Checks if header (case-insensitive) exists and is not NULL.
      *
      * @param string $key
      * @return bool
@@ -530,54 +614,69 @@ class Request
      */
 
     /**
-     * Returns client's user agent.
+     * Returns client's user agent with optional default value.
      *
-     * @return string|null
+     * @param string $default Default user agent to return if none exists
+     * @return string
      */
-    public function getUserAgent(): ?string
+    public function getUserAgent(string $default = ''): string
     {
-        return $this->getServer('HTTP_USER_AGENT');
+        return $this->getHeaderLine('user-agent') ?? $default;
     }
 
     /**
-     * Returns client's referring URL.
+     * Returns client's referring URL with optional default value.
      *
-     * @return string|null
+     * @param string $default Default referring URL to return if none exists
+     * @return string
      */
-    public function getReferer(): ?string
+    public function getReferer(string $default = ''): string
     {
-        return $this->getServer('HTTP_REFERER');
+        return $this->getHeaderLine('referer') ?? $default;
     }
 
     /**
      * Returns the request host, validated against allowed hosts (if set).
+     *
      * Behind a trusted proxy, `X-Forwarded-Host` (or `Forwarded`, if enabled via `ip_headers` in the constructor) is used.
      * Falls back to `SERVER_NAME` when no `Host` header exists.
+     * A host that is not a valid hostname or IP address (with optional port) is treated as not allowed,
+     * and an empty string is returned if no allowed hosts are set.
      *
      * @return string
      */
     public function getHost(): string
     {
 
-        $host = NULL;
+        $candidates = [];
 
         if ($this->isFromTrustedProxy()) {
-            $host = $this->getForwardedValue('host', 'HTTP_X_FORWARDED_HOST');
+            $candidates[] = $this->getForwardedValue('host', 'x-forwarded-host');
         }
 
-        $host ??= $this->server['HTTP_HOST'] ?? $this->server['SERVER_NAME'] ?? '';
+        $candidates[] = $this->getHeaderLine('host');
+        $candidates[] = $this->getServerString('SERVER_NAME');
 
-        if (!is_string($host)) {
-            return '';
+        $host = '';
+
+        foreach ($candidates as $candidate) {
+
+            if (NULL !== $candidate && '' !== trim($candidate)) {
+                $host = trim($candidate);
+                break;
+            }
+
+        }
+
+        if ('' !== $host && !preg_match(self::HOST_PATTERN, $host)) {
+            $host = '';
         }
 
         if (empty($this->allowed_hosts)) {
             return $host;
         }
 
-        $name = strtolower(preg_replace('/:\d+$/', '', $host));
-
-        if (in_array($name, $this->allowed_hosts, true)) {
+        if ('' !== $host && in_array(strtolower((string)preg_replace('/:\d+$/', '', $host)), $this->allowed_hosts, true)) {
             return $host;
         }
 
@@ -586,38 +685,62 @@ class Request
     }
 
     /**
-     * Does the IP address match an exact IP or CIDR range.
+     * Parses an exact IP or CIDR range into [binary subnet, prefix bits].
+     * IPv4-mapped IPv6 ranges are converted to IPv4. Returns NULL if invalid.
      *
-     * @param string $ip
      * @param string $range
-     * @return bool
+     * @return array|null
      */
-    private static function ipMatches(string $ip, string $range): bool
+    private static function parseRange(string $range): ?array
     {
 
-        if ($range === '*') {
-            return true;
+        [$subnet, $bits] = array_pad(explode('/', trim($range), 2), 2, NULL);
+
+        if (!filter_var($subnet, FILTER_VALIDATE_IP)) {
+            return NULL;
         }
 
-        [$subnet, $bits] = array_pad(explode('/', $range, 2), 2, NULL);
+        $bin = (string)inet_pton($subnet);
+        $max = strlen($bin) * 8;
 
-        $ip_bin = @inet_pton($ip);
-        $subnet_bin = @inet_pton($subnet);
-
-        if (false === $ip_bin || false === $subnet_bin || strlen($ip_bin) !== strlen($subnet_bin)) {
-            return false;
+        if (NULL === $bits) {
+            $bits = $max;
+        } else if (preg_match('/^\d{1,3}$/', $bits) && (int)$bits <= $max) {
+            $bits = (int)$bits;
+        } else {
+            return NULL;
         }
 
-        $max = strlen($ip_bin) * 8;
-        $bits = NULL === $bits ? $max : (int)$bits;
+        if ($max === 128 && $bits >= 96 && str_starts_with($bin, self::MAPPED_PREFIX)) {
+            $bin = substr($bin, 12);
+            $bits -= 96;
+        }
 
-        if ($bits < 0 || $bits > $max) {
+        return [$bin, $bits];
+
+    }
+
+    /**
+     * Is the normalized IP address within a range returned by parseRange.
+     *
+     * @param string $ip
+     * @param array $range
+     * @return bool
+     */
+    private static function ipInRange(string $ip, array $range): bool
+    {
+
+        [$subnet, $bits] = $range;
+
+        $ip = @inet_pton($ip);
+
+        if (false === $ip || strlen($ip) !== strlen($subnet)) {
             return false;
         }
 
         $bytes = intdiv($bits, 8);
 
-        if (substr($ip_bin, 0, $bytes) !== substr($subnet_bin, 0, $bytes)) {
+        if (substr($ip, 0, $bytes) !== substr($subnet, 0, $bytes)) {
             return false;
         }
 
@@ -629,12 +752,12 @@ class Request
 
         $mask = (0xFF << (8 - $remainder)) & 0xFF;
 
-        return (ord($ip_bin[$bytes]) & $mask) === (ord($subnet_bin[$bytes]) & $mask);
+        return (ord($ip[$bytes]) & $mask) === (ord($subnet[$bytes]) & $mask);
 
     }
 
     /**
-     * Is the IP address one of the trusted proxies.
+     * Is the normalized IP address one of the trusted proxies.
      *
      * @param string $ip
      * @return bool
@@ -642,9 +765,13 @@ class Request
     private function isTrustedProxy(string $ip): bool
     {
 
+        if ($this->trust_all_proxies) {
+            return true;
+        }
+
         foreach ($this->trusted_proxies as $range) {
 
-            if (self::ipMatches($ip, (string)$range)) {
+            if (self::ipInRange($ip, $range)) {
                 return true;
             }
 
@@ -655,6 +782,16 @@ class Request
     }
 
     /**
+     * Returns the normalized `REMOTE_ADDR`, or NULL if invalid.
+     *
+     * @return string|null
+     */
+    private function getRemoteAddr(): ?string
+    {
+        return self::normalizeIp($this->getServerString('REMOTE_ADDR'));
+    }
+
+    /**
      * Is the direct connection from a trusted proxy.
      *
      * @return bool
@@ -662,15 +799,17 @@ class Request
     private function isFromTrustedProxy(): bool
     {
 
-        if (empty($this->trusted_proxies)) {
-            return false;
+        if (!isset($this->cache['from_trusted_proxy'])) {
+
+            $remote = $this->getRemoteAddr();
+
+            $this->cache['from_trusted_proxy'] = ($this->trust_all_proxies || !empty($this->trusted_proxies))
+                && NULL !== $remote
+                && $this->isTrustedProxy($remote);
+
         }
 
-        $remote = $this->server['REMOTE_ADDR'] ?? NULL;
-
-        $remote = is_string($remote) ? self::normalizeIp($remote) : NULL;
-
-        return NULL !== $remote && $this->isTrustedProxy($remote);
+        return $this->cache['from_trusted_proxy'];
 
     }
 
@@ -696,17 +835,13 @@ class Request
             return NULL;
         }
 
-        $bin = inet_pton($ip);
+        $bin = (string)inet_pton($ip);
 
-        if (false === $bin) {
-            return NULL;
-        }
-
-        if (strlen($bin) === 16 && str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+        if (strlen($bin) === 16 && str_starts_with($bin, self::MAPPED_PREFIX)) {
             $bin = substr($bin, 12);
         }
 
-        return inet_ntop($bin);
+        return inet_ntop($bin) ?: NULL;
 
     }
 
@@ -721,29 +856,26 @@ class Request
     {
 
         $parts = [];
-        $current = '';
+        $start = 0;
         $quoted = false;
-        $escaped = false;
+        $length = strlen($string);
 
-        foreach (str_split($string) as $char) {
+        for ($i = 0; $i < $length; $i++) {
 
-            if ($escaped) {
-                $escaped = false;
-            } else if ($char === '\\' && $quoted) {
-                $escaped = true;
+            $char = $string[$i];
+
+            if ($char === '\\' && $quoted) {
+                $i++; // Skip escaped character
             } else if ($char === '"') {
                 $quoted = !$quoted;
             } else if ($char === $delimiter && !$quoted) {
-                $parts[] = $current;
-                $current = '';
-                continue;
+                $parts[] = substr($string, $start, $i - $start);
+                $start = $i + 1;
             }
-
-            $current .= $char;
 
         }
 
-        $parts[] = $current;
+        $parts[] = substr($string, $start);
 
         return $parts;
 
@@ -794,36 +926,114 @@ class Request
     }
 
     /**
-     * Returns the original client's forwarded value (first hop) from the Forwarded header
-     * (if enabled as an IP header) or the legacy X-Forwarded-* header.
+     * Returns the parsed Forwarded header elements, or an empty array if the header
+     * is not enabled via `ip_headers` or does not exist.
      *
-     * @param string $param (Forwarded parameter name)
-     * @param string $legacy_key ($_SERVER key of the legacy header)
-     * @return string|null
+     * @return array
      */
-    private function getForwardedValue(string $param, string $legacy_key): ?string
+    private function getForwardedElements(): array
     {
 
-        if (in_array('HTTP_FORWARDED', $this->ip_headers, true)
-            && is_string($this->server['HTTP_FORWARDED'] ?? NULL)) {
+        if (!isset($this->cache['forwarded'])) {
 
-            foreach (self::parseForwarded($this->server['HTTP_FORWARDED']) as $element) {
+            $value = in_array('forwarded', $this->ip_headers, true) ? $this->getHeaderLine('forwarded') : NULL;
 
-                if (isset($element[$param]) && '' !== $element[$param]) {
-                    return $element[$param];
-                }
+            $this->cache['forwarded'] = NULL === $value ? [] : self::parseForwarded($value);
 
+        }
+
+        return $this->cache['forwarded'];
+
+    }
+
+    /**
+     * Walks a forwarded address chain from the right, skipping trusted proxies (and private or reserved
+     * addresses if `ignore_private_ips` is enabled), and returns the index of the client's hop.
+     *
+     * The walk stops at the first address which is not skipped, even if it is invalid (e.g. "unknown"),
+     * so that addresses to its left, which the client controls, are never used.
+     * Returns NULL if every evaluated address was skipped.
+     *
+     * @param array $chain
+     * @return int|null
+     */
+    private function findClientHop(array $chain): ?int
+    {
+
+        $chain = array_values($chain);
+        $min = max(0, count($chain) - self::MAX_FORWARDED_HOPS);
+
+        for ($i = count($chain) - 1; $i >= $min; $i--) {
+
+            $ip = self::normalizeIp((string)$chain[$i]);
+
+            if (NULL !== $ip
+                && ($this->isTrustedProxy($ip)
+                    || ($this->ignore_private_ips && !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)))) {
+                continue;
+            }
+
+            return $i;
+
+        }
+
+        return NULL;
+
+    }
+
+    /**
+     * Returns the client's forwarded value from the Forwarded header (if enabled as an IP header)
+     * or the legacy X-Forwarded-* header.
+     *
+     * The value is taken from the same hop as the client's address, as set by the first trusted proxy,
+     * so values prepended by the client are ignored.
+     * For legacy headers, the hop is located using `X-Forwarded-For`.
+     *
+     * @param string $param (Forwarded parameter name)
+     * @param string $legacy_header (Lowercase legacy header name)
+     * @return string|null
+     */
+    private function getForwardedValue(string $param, string $legacy_header): ?string
+    {
+
+        $elements = $this->getForwardedElements();
+
+        if (!empty($elements)) {
+
+            $index = $this->findClientHop(array_map(function (array $element): string {
+                return $element['for'] ?? '';
+            }, $elements)) ?? max(0, count($elements) - self::MAX_FORWARDED_HOPS);
+
+            $value = $elements[$index][$param] ?? '';
+
+            if ('' !== $value) {
+                return $value;
             }
 
         }
 
-        $value = $this->server[$legacy_key] ?? NULL;
+        $value = $this->getHeaderLine($legacy_header);
 
-        if (!is_string($value)) {
+        if (NULL === $value) {
             return NULL;
         }
 
-        $value = trim(explode(',', $value)[0]);
+        $values = array_map('trim', explode(',', $value));
+
+        // Number of trusted hops to the right of the client in X-Forwarded-For
+
+        $offset = 0;
+        $xff = $this->getHeaderLine('x-forwarded-for');
+
+        if (NULL !== $xff) {
+
+            $chain = explode(',', $xff);
+            $index = $this->findClientHop($chain) ?? max(0, count($chain) - self::MAX_FORWARDED_HOPS);
+            $offset = count($chain) - 1 - $index;
+
+        }
+
+        $value = $values[max(0, count($values) - 1 - $offset)];
 
         return '' === $value ? NULL : $value;
 
@@ -834,6 +1044,8 @@ class Request
      *
      * The address is normalized (no port, IPv4-mapped IPv6 converted to IPv4).
      * Forwarded headers are only used when the connection is from a trusted proxy as defined in the constructor.
+     * Each forwarded chain is walked from the right, skipping trusted proxies. When a header yields no valid address,
+     * the next header in `ip_headers` is used, then `REMOTE_ADDR`.
      * Loopback addresses are returned as-is (e.g. `::1`); use `isLocalhost` to detect them.
      * At most the last 10 addresses of a forwarded chain are evaluated.
      *
@@ -843,70 +1055,61 @@ class Request
     public function getIp(string $default = ''): string
     {
 
-        $ip = NULL;
+        if (!array_key_exists('ip', $this->cache)) {
+            $this->cache['ip'] = $this->resolveIp();
+        }
+
+        return $this->cache['ip'] ?? $default;
+
+    }
+
+    /**
+     * Resolves the client IP, or NULL if none detected.
+     *
+     * @return string|null
+     */
+    private function resolveIp(): ?string
+    {
 
         if ($this->isFromTrustedProxy()) {
 
-            $flags = $this->ignore_private_ips ? FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE : 0;
+            foreach ($this->ip_headers as $header) {
 
-            foreach ($this->ip_headers as $key) {
+                if ($header === 'forwarded') {
 
-                $value = $this->server[$key] ?? NULL;
-
-                if (!is_string($value)) {
-                    continue;
-                }
-
-                if ($key === 'HTTP_FORWARDED') {
-
-                    $candidates = [];
-
-                    foreach (self::parseForwarded($value) as $element) {
-
-                        if (isset($element['for'])) {
-                            $candidates[] = $element['for'];
-                        }
-
-                    }
+                    $chain = array_map(function (array $element): string {
+                        return $element['for'] ?? '';
+                    }, $this->getForwardedElements());
 
                 } else {
 
-                    $candidates = explode(',', $value);
+                    $value = $this->getHeaderLine($header);
 
-                }
-
-                // Walk from the right, skipping trusted proxies
-
-                $chain = array_slice($candidates, -self::MAX_FORWARDED_HOPS);
-
-                foreach (array_reverse($chain) as $candidate) {
-
-                    $candidate = self::normalizeIp($candidate);
-
-                    if (NULL === $candidate
-                        || $this->isTrustedProxy($candidate)
-                        || !filter_var($candidate, FILTER_VALIDATE_IP, $flags)) {
+                    if (NULL === $value) {
                         continue;
                     }
 
-                    $ip = $candidate;
-                    break 2;
+                    $chain = explode(',', $value);
 
+                }
+
+                $index = $this->findClientHop($chain);
+
+                if (NULL === $index) {
+                    continue;
+                }
+
+                $ip = self::normalizeIp($chain[$index]);
+
+                if (NULL !== $ip) {
+                    return $ip;
                 }
 
             }
 
         }
 
-        if (NULL === $ip) {
-
-            $remote = $this->server['REMOTE_ADDR'] ?? NULL;
-
-            $ip = is_string($remote) ? self::normalizeIp($remote) : NULL;
-
-        }
-
-        return $ip ?? $default;
+        return $this->getRemoteAddr();
 
     }
 
@@ -925,38 +1128,78 @@ class Request
             return false;
         }
 
-        return self::ipMatches($ip, '127.0.0.0/8') || self::ipMatches($ip, '::1');
+        return $ip === '::1' || self::ipInRange($ip, ["\x7f\0\0\0", 8]);
 
     }
 
     /**
      * Is the request originating from the command line.
      *
+     * The PHP built-in web server (`cli-server`) is not considered the command line.
+     *
      * @return bool
      */
-    public function isCli(): bool
+    public static function isCli(): bool
     {
-        return str_contains(php_sapi_name(), 'cli');
+        return PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg';
     }
 
     /**
-     * Is the `Content-Type` header for this request JSON.
+     * Is the media type JSON (`application/json` or `+json` suffix).
+     *
+     * @param string $type
+     * @return bool
+     */
+    private static function isJsonMediaType(string $type): bool
+    {
+        $type = strtolower(trim($type));
+        return $type === 'application/json' || str_ends_with($type, '+json');
+    }
+
+    /**
+     * Is the `Content-Type` header for this request JSON (`application/json` or a `+json` media type).
      *
      * @return bool
      */
     public function isJson(): bool
     {
-        return str_contains(strtolower((string)$this->getHeader('Content-Type', '')), 'json');
+        return self::isJsonMediaType(explode(';', $this->getHeaderLine('content-type') ?? '', 2)[0]);
     }
 
     /**
-     * Does the Accept header for this request expect JSON.
+     * Does the `Accept` header for this request expect JSON (`application/json` or a `+json` media type).
+     *
+     * Media ranges with a quality of `0` are ignored, as are wildcards.
      *
      * @return bool
      */
     public function wantsJson(): bool
     {
-        return str_contains(strtolower((string)$this->getHeader('Accept', '')), 'json');
+
+        foreach (explode(',', $this->getHeaderLine('accept') ?? '') as $range) {
+
+            $params = explode(';', $range);
+
+            if (!self::isJsonMediaType((string)array_shift($params))) {
+                continue;
+            }
+
+            foreach ($params as $param) {
+
+                [$name, $value] = array_pad(explode('=', $param, 2), 2, '');
+
+                if (strtolower(trim($name)) === 'q' && (float)trim($value) <= 0) {
+                    continue 2;
+                }
+
+            }
+
+            return true;
+
+        }
+
+        return false;
+
     }
 
     /**
@@ -970,16 +1213,14 @@ class Request
     public function isHttps(): bool
     {
 
-        $https = $this->server['HTTPS'] ?? '';
+        $https = $this->getServerString('HTTPS');
 
-        if (is_string($https) && '' !== $https && strtolower($https) !== 'off') {
+        if ('' !== $https && strtolower($https) !== 'off') {
             return true;
         }
 
         if ($this->isFromTrustedProxy()) {
-
-            return strtolower($this->getForwardedValue('proto', 'HTTP_X_FORWARDED_PROTO') ?? '') === 'https';
-
+            return strtolower($this->getForwardedValue('proto', 'x-forwarded-proto') ?? '') === 'https';
         }
 
         return false;
@@ -987,7 +1228,7 @@ class Request
     }
 
     /*
-     * Valid request parts used in getRequest method
+     * Valid request parts used in getRequestPart method
      */
 
     public const string PART_METHOD = 'method';
@@ -1008,7 +1249,7 @@ class Request
      *   - PART_PROTOCOL
      *   - PART_HOST
      *   - PART_PATH
-     *   - PART_QUERY
+     *   - PART_QUERY (array)
      *   - PART_QUERY_STRING
      *   - PART_URL
      *   - PART_FULL_URL
@@ -1018,52 +1259,44 @@ class Request
     public function getRequestParts(): array
     {
 
-        $return = [];
+        if (isset($this->cache['parts'])) {
+            return $this->cache['parts'];
+        }
 
-        // Method
+        $protocol = $this->isHttps() ? 'https://' : 'http://';
+        $host = $this->getHost();
 
-        $return[self::PART_METHOD] = $this->getMethod();
+        // Path (remove scheme and authority from absolute-form request targets)
 
-        // Protocol
+        $uri = (string)preg_replace('#^[a-z][a-z0-9+.\-]*://[^/?\#]*#i', '', $this->getServerString('REQUEST_URI'), 1, $count);
 
-        $return[self::PART_PROTOCOL] = $this->isHttps() ? 'https://' : 'http://';
+        $path = explode('?', $uri, 2)[0];
 
-        // Host
-
-        $return[self::PART_HOST] = $this->getHost();
-
-        // Path
-
-        $path = explode('?', (string)$this->getServer('REQUEST_URI', ''), 2);
-
-        $return[self::PART_PATH] = $path[0];
-
-        // Query
-
-        $return[self::PART_QUERY] = $this->getQueryParams() ?? [];
+        if ($count > 0 && '' === $path) {
+            $path = '/';
+        }
 
         // Use the original query string to avoid re-encoding or reordering
 
-        $return[self::PART_QUERY_STRING] = (string)$this->getServer('QUERY_STRING', '');
+        $query_string = $this->getServerString('QUERY_STRING');
 
-        // URL
+        $url = $protocol . $host . $path;
 
-        $return[self::PART_URL] = $return[self::PART_PROTOCOL] . $return[self::PART_HOST] . $return[self::PART_PATH];
-
-        $return[self::PART_FULL_URL] = $return[self::PART_URL];
-
-        if ($return[self::PART_QUERY_STRING] != '') {
-
-            $return[self::PART_FULL_URL] = $return[self::PART_URL] . '?' . $return[self::PART_QUERY_STRING];
-
-        }
-
-        return $return;
+        return $this->cache['parts'] = [
+            self::PART_METHOD => $this->getMethod(),
+            self::PART_PROTOCOL => $protocol,
+            self::PART_HOST => $host,
+            self::PART_PATH => $path,
+            self::PART_QUERY => $this->getQueryParams(),
+            self::PART_QUERY_STRING => $query_string,
+            self::PART_URL => $url,
+            self::PART_FULL_URL => '' === $query_string ? $url : $url . '?' . $query_string,
+        ];
 
     }
 
     /**
-     * Returns the value of a specific part of the request.
+     * Returns the value of a specific part of the request, or an empty string if the part is invalid.
      *
      * Valid $part values include any of the `PART_*` constants, which are:
      *
@@ -1071,18 +1304,17 @@ class Request
      *   - PART_PROTOCOL
      *   - PART_HOST
      *   - PART_PATH
-     *   - PART_QUERY
+     *   - PART_QUERY (returns an array)
      *   - PART_QUERY_STRING
      *   - PART_URL
      *   - PART_FULL_URL
      *
-     * @param string $part Which part of the request to return. Defaults to an empty string.
-     *
-     * @return string
+     * @param string $part Which part of the request to return
+     * @return string|array
      */
-    public function getRequestPart(string $part): string
+    public function getRequestPart(string $part): string|array
     {
-        return Arr::get($this->getRequestParts(), $part, '');
+        return $this->getRequestParts()[$part] ?? '';
     }
 
     /**
@@ -1093,15 +1325,7 @@ class Request
      */
     public function getUrl(bool $include_query = false): string
     {
-
-        if (false === $include_query) {
-
-            return $this->getRequestPart(self::PART_URL);
-
-        }
-
-        return $this->getRequestPart(self::PART_FULL_URL);
-
+        return $this->getRequestParts()[$include_query ? self::PART_FULL_URL : self::PART_URL];
     }
 
 }
