@@ -12,6 +12,14 @@ use PHPUnit\Framework\TestCase;
 class RequestTest extends TestCase
 {
 
+    /**
+     * @param array<string, mixed> $server
+     * @param array{trusted_proxies?: array<string>, allowed_hosts?: array<string>, ip_headers?: array<string>, ignore_private_ips?: bool} $options
+     * @param array<string, mixed>|null $headers
+     * @param string|null $body
+     * @param array<string, mixed> $get
+     * @return Request
+     */
     private function request(array $server = [], array $options = [], ?array $headers = NULL, ?string $body = NULL, array $get = []): Request
     {
         return new Request(

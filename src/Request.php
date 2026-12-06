@@ -29,18 +29,49 @@ class Request
 
     private const string HOST_PATTERN = '/^(?:[a-z0-9_](?:[a-z0-9_.\-]*[a-z0-9_])?|\[[0-9a-f:.]+])(?::\d{1,5})?$/i';
 
+    /** @var array<mixed> */
     private readonly array $server;
+
+    /** @var array<mixed> */
     private readonly array $get;
+
+    /** @var array<mixed> */
     private readonly array $post;
+
+    /** @var array<mixed> */
     private readonly array $cookie;
+
+    /** @var array<mixed> */
     private readonly array $files;
+
+    /** @var array<mixed> Lowercase header names */
     private readonly array $headers;
+
     private readonly bool $trust_all_proxies;
-    private readonly array $trusted_proxies; // List of [binary subnet, prefix bits]
+
+    /** @var list<array{string, int}> List of [binary subnet, prefix bits] */
+    private readonly array $trusted_proxies;
+
+    /** @var list<string> */
     private readonly array $allowed_hosts;
-    private readonly array $ip_headers; // Lowercase header names
+
+    /** @var list<string> Lowercase header names */
+    private readonly array $ip_headers;
+
     private ?string $body;
-    private array $cache = [];
+
+    // Values resolved once, when first needed
+
+    private ?bool $from_trusted_proxy = NULL;
+
+    /** @var list<array<string, string>>|null */
+    private ?array $forwarded_elements = NULL;
+
+    private bool $ip_resolved = false;
+    private ?string $ip = NULL;
+
+    /** @var array{method: string, protocol: string, host: string, path: string, query: array<mixed>, query_string: string, url: string, full_url: string}|null */
+    private ?array $request_parts = NULL;
 
     /**
      * Any request data left as NULL is taken from the current request (superglobals and php://input).
@@ -50,17 +81,17 @@ class Request
      *
      * If your application is behind a load balancer or reverse proxy, this must be set.
      *
-     * @param array $trusted_proxies Exact IPs or CIDR ranges (IPv4 or IPv6) whose forwarded headers are trusted. Use "*" to trust all
-     * @param array $allowed_hosts Allowed hostnames, without port. When set, a host not in this list is replaced by the first allowed host
-     * @param array $ip_headers Headers (names or `$_SERVER` keys), in order of priority, used to detect the client IP address. Include "Forwarded" to parse the RFC 7239 header, which is then also preferred for the protocol and host
+     * @param array<string> $trusted_proxies Exact IPs or CIDR ranges (IPv4 or IPv6) whose forwarded headers are trusted. Use "*" to trust all
+     * @param array<string> $allowed_hosts Allowed hostnames, without port. When set, a host not in this list is replaced by the first allowed host
+     * @param array<string> $ip_headers Headers (names or `$_SERVER` keys), in order of priority, used to detect the client IP address. Include "Forwarded" to parse the RFC 7239 header, which is then also preferred for the protocol and host
      * @param bool $ignore_private_ips Treat private and reserved IP addresses found in forwarded headers as proxies, skipping them. Do not enable for applications used on an internal network, as a client with a private address could then spoof its IP
-     * @param array|null $server `$_SERVER` array. `REMOTE_ADDR`, `HTTPS`, `SERVER_NAME`, `REQUEST_METHOD`, `REQUEST_URI` and `QUERY_STRING` are read from here
-     * @param array|null $get `$_GET` array
-     * @param array|null $post `$_POST` array
-     * @param array|null $cookie `$_COOKIE` array
-     * @param array|null $files `$_FILES` array
+     * @param array<mixed>|null $server `$_SERVER` array. `REMOTE_ADDR`, `HTTPS`, `SERVER_NAME`, `REQUEST_METHOD`, `REQUEST_URI` and `QUERY_STRING` are read from here
+     * @param array<mixed>|null $get `$_GET` array
+     * @param array<mixed>|null $post `$_POST` array
+     * @param array<mixed>|null $cookie `$_COOKIE` array
+     * @param array<mixed>|null $files `$_FILES` array
      * @param string|null $body Request body. When NULL, it is read from php://input when first needed
-     * @param array|null $headers Request headers (case-insensitive keys). When NULL, they are taken from the current request, or built from the `HTTP_*` keys of `$server` when `$server` is given. All headers, including forwarded headers, are read from here
+     * @param array<mixed>|null $headers Request headers (case-insensitive keys). When NULL, they are taken from the current request, or built from the `HTTP_*` keys of `$server` when `$server` is given. All headers, including forwarded headers, are read from here
      * @throws InvalidArgumentException If a trusted proxy is not a valid IP address or CIDR range
      */
     public function __construct(
@@ -83,7 +114,7 @@ class Request
 
         foreach ($trusted_proxies as $proxy) {
 
-            $proxy = trim((string)$proxy);
+            $proxy = trim($proxy);
 
             if ($proxy === '*') {
                 $trust_all = true;
@@ -103,13 +134,13 @@ class Request
         $this->trust_all_proxies = $trust_all;
         $this->trusted_proxies = $ranges;
 
-        $this->allowed_hosts = array_values(array_filter(array_map(function ($host): string {
-            return strtolower(trim((string)$host));
+        $this->allowed_hosts = array_values(array_filter(array_map(function (string $host): string {
+            return strtolower(trim($host));
         }, $allowed_hosts)));
 
-        $this->ip_headers = array_values(array_unique(array_map(function ($header): string {
+        $this->ip_headers = array_values(array_unique(array_map(function (string $header): string {
 
-            $header = strtolower(str_replace('_', '-', trim((string)$header)));
+            $header = strtolower(str_replace('_', '-', trim($header)));
 
             return str_starts_with($header, 'http-') ? substr($header, 5) : $header;
 
@@ -132,7 +163,7 @@ class Request
      * Returns request headers with lowercase keys.
      *
      * @param bool $use_globals
-     * @return array
+     * @return array<mixed>
      */
     private function resolveHeaders(bool $use_globals): array
     {
@@ -359,7 +390,7 @@ class Request
     /**
      * Get the entire `$_FILES` array.
      *
-     * @return array
+     * @return array<mixed>
      */
     public function getUploadedFiles(): array
     {
@@ -392,7 +423,7 @@ class Request
     /**
      * Get the entire `$_GET` array.
      *
-     * @return array
+     * @return array<mixed>
      */
     public function getQueryParams(): array
     {
@@ -425,7 +456,7 @@ class Request
     /**
      * Get the entire `$_POST` array.
      *
-     * @return array
+     * @return array<mixed>
      */
     public function getPostParams(): array
     {
@@ -458,7 +489,7 @@ class Request
     /**
      * Get the entire `$_SERVER` array.
      *
-     * @return array
+     * @return array<mixed>
      */
     public function getServerParams(): array
     {
@@ -491,7 +522,7 @@ class Request
     /**
      * Get the entire `$_COOKIE` array.
      *
-     * @return array
+     * @return array<mixed>
      */
     public function getCookieParams(): array
     {
@@ -524,7 +555,7 @@ class Request
     /**
      * Get the entire request headers array, with lowercase keys.
      *
-     * @return array
+     * @return array<mixed>
      */
     public function getHeaders(): array
     {
@@ -688,12 +719,14 @@ class Request
      * IPv4-mapped IPv6 ranges are converted to IPv4. Returns NULL if invalid.
      *
      * @param string $range
-     * @return array|null
+     * @return array{string, int}|null
      */
     private static function parseRange(string $range): ?array
     {
 
-        [$subnet, $bits] = array_pad(explode('/', trim($range), 2), 2, NULL);
+        $parts = explode('/', trim($range), 2);
+        $subnet = $parts[0];
+        $bits = $parts[1] ?? NULL;
 
         if (!filter_var($subnet, FILTER_VALIDATE_IP)) {
             return NULL;
@@ -723,7 +756,7 @@ class Request
      * Is the normalized IP address within a range returned by parseRange.
      *
      * @param string $ip
-     * @param array $range
+     * @param array{string, int} $range
      * @return bool
      */
     private static function ipInRange(string $ip, array $range): bool
@@ -798,17 +831,17 @@ class Request
     private function isFromTrustedProxy(): bool
     {
 
-        if (!isset($this->cache['from_trusted_proxy'])) {
+        if (NULL === $this->from_trusted_proxy) {
 
             $remote = $this->getRemoteAddr();
 
-            $this->cache['from_trusted_proxy'] = ($this->trust_all_proxies || !empty($this->trusted_proxies))
+            $this->from_trusted_proxy = ($this->trust_all_proxies || !empty($this->trusted_proxies))
                 && NULL !== $remote
                 && $this->isTrustedProxy($remote);
 
         }
 
-        return $this->cache['from_trusted_proxy'];
+        return $this->from_trusted_proxy;
 
     }
 
@@ -849,7 +882,7 @@ class Request
      *
      * @param string $string
      * @param string $delimiter
-     * @return array
+     * @return list<string>
      */
     private static function splitUnquoted(string $string, string $delimiter): array
     {
@@ -885,7 +918,7 @@ class Request
      * each an array of lowercase parameter names to values.
      *
      * @param string $value
-     * @return array
+     * @return list<array<string, string>>
      */
     private static function parseForwarded(string $value): array
     {
@@ -928,20 +961,20 @@ class Request
      * Returns the parsed Forwarded header elements, or an empty array if the header
      * is not enabled via `ip_headers` or does not exist.
      *
-     * @return array
+     * @return list<array<string, string>>
      */
     private function getForwardedElements(): array
     {
 
-        if (!isset($this->cache['forwarded'])) {
+        if (NULL === $this->forwarded_elements) {
 
             $value = in_array('forwarded', $this->ip_headers, true) ? $this->getHeaderLine('forwarded') : NULL;
 
-            $this->cache['forwarded'] = NULL === $value ? [] : self::parseForwarded($value);
+            $this->forwarded_elements = NULL === $value ? [] : self::parseForwarded($value);
 
         }
 
-        return $this->cache['forwarded'];
+        return $this->forwarded_elements;
 
     }
 
@@ -953,7 +986,7 @@ class Request
      * so that addresses to its left, which the client controls, are never used.
      * Returns NULL if every evaluated address was skipped.
      *
-     * @param array $chain
+     * @param array<string> $chain
      * @return int|null
      */
     private function findClientHop(array $chain): ?int
@@ -1054,11 +1087,12 @@ class Request
     public function getIp(string $default = ''): string
     {
 
-        if (!array_key_exists('ip', $this->cache)) {
-            $this->cache['ip'] = $this->resolveIp();
+        if (!$this->ip_resolved) {
+            $this->ip = $this->resolveIp();
+            $this->ip_resolved = true;
         }
 
-        return $this->cache['ip'] ?? $default;
+        return $this->ip ?? $default;
 
     }
 
@@ -1253,13 +1287,13 @@ class Request
      *   - PART_URL
      *   - PART_FULL_URL
      *
-     * @return array
+     * @return array{method: string, protocol: string, host: string, path: string, query: array<mixed>, query_string: string, url: string, full_url: string}
      */
     public function getRequestParts(): array
     {
 
-        if (isset($this->cache['parts'])) {
-            return $this->cache['parts'];
+        if (NULL !== $this->request_parts) {
+            return $this->request_parts;
         }
 
         $protocol = $this->isHttps() ? 'https://' : 'http://';
@@ -1281,7 +1315,7 @@ class Request
 
         $url = $protocol . $host . $path;
 
-        return $this->cache['parts'] = [
+        return $this->request_parts = [
             self::PART_METHOD => $this->getMethod(),
             self::PART_PROTOCOL => $protocol,
             self::PART_HOST => $host,
@@ -1309,7 +1343,7 @@ class Request
      *   - PART_FULL_URL
      *
      * @param string $part Which part of the request to return
-     * @return string|array
+     * @return string|array<mixed>
      */
     public function getRequestPart(string $part): string|array
     {
