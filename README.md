@@ -32,7 +32,7 @@ composer require bayfrontmedia/php-http-request
 
 ## Tests
 
-```
+```shell
 composer install
 composer test
 composer analyse
