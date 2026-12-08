@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added `isValidMethod`, `getHost`, `isLocalhost` and `getJson` methods.
-- Added `getUploadedFiles`, `getQueryParams`, `getPostParams`, `getServerParams`, `getCookieParams` and `getHeaders` methods to return entire arrays.
+- Added `getUploadedFiles`, `getQueryParams`, `getPostParams`, `getServerParams`, 
+  `getCookieParams` and `getHeaders` methods to return entire arrays.
 - Added `getUploadedFile` and `hasUploadedFile` methods.
 - Added `getRequestParts` and `getRequestPart` methods.
 - Added unit tests, static analysis and GitHub Actions workflow.
@@ -25,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fixed `getHeader` not finding headers whose name differs in case, and returning `NULL` instead of the default value when `getallheaders()` is not available.
+- Fixed `getHeader` not finding headers whose name differs in case, and returning `NULL` 
+  instead of the default value when `getallheaders()` is not available.
 - Fixed `isJson` and `wantsJson` passing `NULL` to `strtolower`.
 - Fixed `isHttps` not detecting `HTTPS` server values other than `on`.
 - Fixed `isCli` returning `true` for the PHP built-in web server.
