@@ -26,7 +26,7 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## Installation
 
-```
+```shell
 composer require bayfrontmedia/php-http-request
 ```
 
@@ -117,7 +117,7 @@ Valid request methods are available as `METHOD_*` constants.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isValidMethod('PROPFIND')) {
@@ -155,7 +155,7 @@ Valid request methods include:
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::validateMethod('GET');
@@ -179,7 +179,7 @@ Returns current request method.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getMethod();
@@ -203,7 +203,7 @@ Is current request method `CONNECT`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isConnect()) {
@@ -229,7 +229,7 @@ Is current request method `DELETE`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isDelete()) {
@@ -255,7 +255,7 @@ Is current request method `GET`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isGet()) {
@@ -281,7 +281,7 @@ Is current request method `HEAD`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isHead()) {
@@ -307,7 +307,7 @@ Is current request method `OPTIONS`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isOptions()) {
@@ -333,7 +333,7 @@ Is current request method `PATCH`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isPatch()) {
@@ -359,7 +359,7 @@ Is current request method `POST`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isPost()) {
@@ -385,7 +385,7 @@ Is current request method `PUT`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isPut()) {
@@ -411,7 +411,7 @@ Is current request method `TRACE`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isTrace()) {
@@ -437,7 +437,7 @@ Get the entire `$_FILES` array.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getUploadedFiles());
@@ -462,7 +462,7 @@ Returns value of single `$_FILES` array key in dot notation, with optional defau
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getUploadedFile('avatar'));
@@ -486,7 +486,7 @@ Checks if `$_FILES` array key exists in dot notation and is not `NULL`.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasUploadedFile('avatar')) {
@@ -513,7 +513,7 @@ Returns value of single `$_FILES` array key in dot notation or entire array, wit
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getFile('profile_photo'));
@@ -537,7 +537,7 @@ Checks if `$_FILES` array key exists in dot notation.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasFile('profile_photo')) {
@@ -563,7 +563,7 @@ Get the entire `$_GET` array.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getQueryParams());
@@ -588,7 +588,7 @@ Returns value of single `$_GET` array key in dot notation or entire array, with 
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getQuery());
@@ -612,7 +612,7 @@ Checks if `$_GET` array key exists in dot notation.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasQuery('page')) {
@@ -638,7 +638,7 @@ Get the entire `$_POST` array.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getPostParams());
@@ -663,7 +663,7 @@ Returns value of single `$_POST` array key in dot notation or entire array, with
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getPost());
@@ -687,7 +687,7 @@ Checks if `$_POST` array key exists in dot notation.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasPost('username')) {
@@ -713,7 +713,7 @@ Get the entire `$_SERVER` array.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getServerParams());
@@ -738,7 +738,7 @@ Returns value of single `$_SERVER` array key in dot notation or entire array, wi
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getServer());
@@ -762,7 +762,7 @@ Checks if `$_SERVER` array key exists in dot notation.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasServer('SERVER_NAME')) {
@@ -788,7 +788,7 @@ Get the entire `$_COOKIE` array.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getCookieParams());
@@ -813,7 +813,7 @@ Returns value of single `$_COOKIE` array key in dot notation or entire array, wi
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getCookie());
@@ -837,7 +837,7 @@ Checks if `$_COOKIE` array key exists in dot notation.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasCookie('cart_id')) {
@@ -865,7 +865,7 @@ Headers are taken from `getallheaders()` when available. Otherwise, they are bui
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getHeaders());
@@ -892,7 +892,7 @@ If no exact match exists, the header name is matched case-insensitively.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getHeader());
@@ -916,7 +916,7 @@ Checks if header array key exists in dot notation.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasHeader('Content-Type')) {
@@ -942,7 +942,7 @@ Returns content body of a request.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getBody());
@@ -966,7 +966,7 @@ Checks if content body of a request exists.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::hasBody()) {
@@ -992,7 +992,7 @@ Returns the decoded JSON content body of a request, or `NULL` if the body is emp
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getJson());
@@ -1016,7 +1016,7 @@ Returns client's user agent.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getUserAgent();
@@ -1040,7 +1040,7 @@ Returns client's referring URL.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getReferer();
@@ -1066,7 +1066,7 @@ An empty string is returned if the host is not a valid hostname or IP address (w
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getHost();
@@ -1090,7 +1090,7 @@ Returns the most probable IP of client with optional default value.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getIp();
@@ -1114,7 +1114,7 @@ Is the IP address a loopback address (`127.0.0.0/8`, `::1` or `localhost`).
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isLocalhost()) {
@@ -1142,7 +1142,7 @@ The PHP built-in web server (`cli-server`) is not considered the command line.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isCli()) {
@@ -1168,7 +1168,7 @@ Is the `Content-Type` header for this request JSON.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isJson()) {
@@ -1194,7 +1194,7 @@ Does the `Accept` header for this request expect JSON.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::wantsJson()) {
@@ -1220,7 +1220,7 @@ Is connection HTTPS.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 if (Request::isHttps()) {
@@ -1248,7 +1248,7 @@ The array keys correspond to the `PART_*` constants.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 print_r(Request::getRequestParts());
@@ -1274,7 +1274,7 @@ Returns the value of a specific part of the request, or an empty string if the p
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getRequestPart(Request::PART_HOST);
@@ -1309,7 +1309,7 @@ Valid `$part` values include any of the `PART_*` constants:
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getRequest(Request::PART_URL);
@@ -1333,7 +1333,7 @@ Returns current URL.
 
 **Example:**
 
-```
+```php
 use Bayfront\HttpRequest\Request;
 
 echo Request::getUrl();
