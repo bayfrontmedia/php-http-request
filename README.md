@@ -6,6 +6,7 @@ Easily handle data from incoming HTTP requests.
 - [Author](#author)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Tests](#tests)
 - [Usage](#usage)
 
 ## License
@@ -21,7 +22,7 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## Requirements
 
-- PHP `^8.0` (Tested up to `8.4`)
+- PHP `^8.0` (Tested up to `8.5`)
 
 ## Installation
 
@@ -29,10 +30,19 @@ This project is open source and available under the [MIT License](LICENSE).
 composer require bayfrontmedia/php-http-request
 ```
 
+## Tests
+
+```shell
+composer install
+composer test
+composer analyse
+```
+
 ## Usage
 
 **Request methods**
 
+- [isValidMethod](#isvalidmethod)
 - [validateMethod](#validatemethod)
 - [getMethod](#getmethod)
 - [isConnect](#isconnect)
@@ -47,32 +57,73 @@ composer require bayfrontmedia/php-http-request
 
 **Data types**
 
+- [getUploadedFiles](#getuploadedfiles)
+- [getUploadedFile](#getuploadedfile)
+- [hasUploadedFile](#hasuploadedfile)
 - [getFile](#getfile)
 - [hasFile](#hasfile)
+- [getQueryParams](#getqueryparams)
 - [getQuery](#getquery)
 - [hasQuery](#hasquery)
+- [getPostParams](#getpostparams)
 - [getPost](#getpost)
 - [hasPost](#haspost)
+- [getServerParams](#getserverparams)
 - [getServer](#getserver)
 - [hasServer](#hasserver)
+- [getCookieParams](#getcookieparams)
 - [getCookie](#getcookie)
 - [hasCookie](#hascookie)
+- [getHeaders](#getheaders)
 - [getHeader](#getheader)
 - [hasHeader](#hasheader)
 - [getBody](#getbody)
 - [hasBody](#hasbody)
+- [getJson](#getjson)
 
 **Specific values**
 
 - [getUserAgent](#getuseragent)
 - [getReferer](#getreferer)
+- [getHost](#gethost)
 - [getIp](#getip)
+- [isLocalhost](#islocalhost)
 - [isCli](#iscli)
 - [isJson](#isjson)
 - [wantsJson](#wantsjson)
 - [isHttps](#ishttps)
+- [getRequestParts](#getrequestparts)
+- [getRequestPart](#getrequestpart)
 - [getRequest](#getrequest)
 - [getUrl](#geturl)
+
+<hr />
+
+### isValidMethod
+
+**Description:**
+
+Is the request method (case-insensitive) one of the valid request methods.
+
+Valid request methods are available as `METHOD_*` constants.
+
+**Parameters:**
+
+- `$method` (string)
+
+**Returns:**
+
+- (bool)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+if (Request::isValidMethod('PROPFIND')) {
+    // Do something
+}
+```
 
 <hr />
 
@@ -370,6 +421,81 @@ if (Request::isTrace()) {
 
 <hr />
 
+### getUploadedFiles
+
+**Description:**
+
+Get the entire `$_FILES` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getUploadedFiles());
+```
+
+<hr />
+
+### getUploadedFile
+
+**Description:**
+
+Returns value of single `$_FILES` array key in dot notation, with optional default value.
+
+**Parameters:**
+
+- `$key` (string)
+- `$default = NULL` (mixed): Default value to return if array key is not found
+
+**Returns:**
+
+- (mixed)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getUploadedFile('avatar'));
+```
+
+<hr />
+
+### hasUploadedFile
+
+**Description:**
+
+Checks if `$_FILES` array key exists in dot notation and is not `NULL`.
+
+**Parameters:**
+
+- `$key` (string)
+
+**Returns:**
+
+- (bool)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+if (Request::hasUploadedFile('avatar')) {
+    // Do something
+}
+```
+
+<hr />
+
 ### getFile
 
 **Description:**
@@ -417,6 +543,30 @@ use Bayfront\HttpRequest\Request;
 if (Request::hasFile('profile_photo')) {
     // Do something
 }
+```
+
+<hr />
+
+### getQueryParams
+
+**Description:**
+
+Get the entire `$_GET` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getQueryParams());
 ```
 
 <hr />
@@ -472,6 +622,30 @@ if (Request::hasQuery('page')) {
 
 <hr />
 
+### getPostParams
+
+**Description:**
+
+Get the entire `$_POST` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getPostParams());
+```
+
+<hr />
+
 ### getPost
 
 **Description:**
@@ -519,6 +693,30 @@ use Bayfront\HttpRequest\Request;
 if (Request::hasPost('username')) {
     // Do something
 }
+```
+
+<hr />
+
+### getServerParams
+
+**Description:**
+
+Get the entire `$_SERVER` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getServerParams());
 ```
 
 <hr />
@@ -574,6 +772,30 @@ if (Request::hasServer('SERVER_NAME')) {
 
 <hr />
 
+### getCookieParams
+
+**Description:**
+
+Get the entire `$_COOKIE` array.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getCookieParams());
+```
+
+<hr />
+
 ### getCookie
 
 **Description:**
@@ -625,11 +847,39 @@ if (Request::hasCookie('cart_id')) {
 
 <hr />
 
+### getHeaders
+
+**Description:**
+
+Get the entire request headers array.
+
+Headers are taken from `getallheaders()` when available. Otherwise, they are built from the `HTTP_*` keys of `$_SERVER` (e.g. when running from the command line).
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getHeaders());
+```
+
+<hr />
+
 ### getHeader
 
 **Description:**
 
 Returns value of single header array key in dot notation or entire array, with optional default value.
+
+If no exact match exists, the header name is matched case-insensitively.
 
 **Parameters:**
 
@@ -726,6 +976,30 @@ if (Request::hasBody()) {
 
 <hr />
 
+### getJson
+
+**Description:**
+
+Returns the decoded JSON content body of a request, or `NULL` if the body is empty or invalid.
+
+**Parameters:**
+
+- `$assoc = true` (bool): Return objects as associative arrays
+
+**Returns:**
+
+- (mixed)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getJson());
+```
+
+<hr />
+
 ### getUserAgent
 
 **Description:**
@@ -774,6 +1048,32 @@ echo Request::getReferer();
 
 <hr />
 
+### getHost
+
+**Description:**
+
+Returns the request host from the `Host` header, with a fallback to `SERVER_NAME`.
+
+An empty string is returned if the host is not a valid hostname or IP address (with optional port).
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (string)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+echo Request::getHost();
+```
+
+<hr />
+
 ### getIp
 
 **Description:**
@@ -798,11 +1098,39 @@ echo Request::getIp();
 
 <hr />
 
+### isLocalhost
+
+**Description:**
+
+Is the IP address a loopback address (`127.0.0.0/8`, `::1` or `localhost`).
+
+**Parameters:**
+
+- `$ip = NULL` (string|null): Defaults to the client's IP address
+
+**Returns:**
+
+- (bool)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+if (Request::isLocalhost()) {
+    // Do something
+}
+```
+
+<hr />
+
 ### isCli
 
 **Description:**
 
 Is the request originating from the command line.
+
+The PHP built-in web server (`cli-server`) is not considered the command line.
 
 **Parameters:**
 
@@ -902,6 +1230,58 @@ if (Request::isHttps()) {
 
 <hr />
 
+### getRequestParts
+
+**Description:**
+
+Returns an array containing all the parts of the client's request.
+
+The array keys correspond to the `PART_*` constants.
+
+**Parameters:**
+
+- None
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+print_r(Request::getRequestParts());
+```
+
+<hr />
+
+### getRequestPart
+
+**Description:**
+
+Returns the value of a specific part of the request, or an empty string if the part is invalid.
+
+`Request::PART_QUERY` returns an array.
+
+**Parameters:**
+
+- `$part` (string): Any of the `PART_*` constants
+
+**Returns:**
+
+- (string|array)
+
+**Example:**
+
+```
+use Bayfront\HttpRequest\Request;
+
+echo Request::getRequestPart(Request::PART_HOST);
+```
+
+<hr />
+
 ### getRequest
 
 **Description:**
@@ -914,7 +1294,7 @@ Returns array containing details of the client's request, or string of a specifi
 
 Valid `$part` values include any of the `PART_*` constants:
 
-- `Requst::PART_METHOD`
+- `Request::PART_METHOD`
 - `Request::PART_PROTOCOL`
 - `Request::PART_HOST`
 - `Request::PART_PATH`

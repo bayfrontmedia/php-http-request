@@ -12,6 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities
 
+## [3.2.0] - 2026.12.07
+
+### Added
+
+- Added `isValidMethod`, `getHost`, `isLocalhost` and `getJson` methods.
+- Added `getUploadedFiles`, `getQueryParams`, `getPostParams`, `getServerParams`, `getCookieParams` and `getHeaders` methods to return entire arrays.
+- Added `getUploadedFile` and `hasUploadedFile` methods.
+- Added `getRequestParts` and `getRequestPart` methods.
+- Added unit tests, static analysis and GitHub Actions workflow.
+- Tested up to PHP v8.5.
+
+### Fixed
+
+- Fixed `getHeader` not finding headers whose name differs in case, and returning `NULL` instead of the default value when `getallheaders()` is not available.
+- Fixed `isJson` and `wantsJson` passing `NULL` to `strtolower`.
+- Fixed `isHttps` not detecting `HTTPS` server values other than `on`.
+- Fixed `isCli` returning `true` for the PHP built-in web server.
+- Fixed `hasBody` returning `false` for a body of `"0"`.
+- Fixed `getRequest` and `getUrl` using an invalid `Host` header, and not falling back to `SERVER_NAME`.
+- Fixed type errors when superglobal values are not strings.
+
 ## [3.1.2] - 2024.12.25
 
 ### Fixed
