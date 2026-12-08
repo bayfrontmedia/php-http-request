@@ -425,10 +425,33 @@ class Request
     public static function getHeader(?string $key = NULL, mixed $default = NULL): mixed
     {
 
+        if (NULL === $key) {
+            return self::getHeaders();
+        }
+
+        /*
+         * Without getallheaders(), look up a single header directly in $_SERVER
+         * instead of building the entire headers array.
+         * Names containing "_" or "." use the full lookup below to keep identical results.
+         */
+
+        if (!function_exists('getallheaders') && !str_contains($key, '_') && !str_contains($key, '.')) {
+
+            $name = strtoupper(str_replace('-', '_', $key));
+            $server = self::getServerParams();
+
+            if ($name === 'CONTENT_TYPE' || $name === 'CONTENT_LENGTH') {
+                return $server[$name] ?? $server['HTTP_' . $name] ?? $default;
+            }
+
+            return $server['HTTP_' . $name] ?? $default;
+
+        }
+
         $headers = self::getHeaders();
 
-        if (NULL === $key) {
-            return $headers;
+        if (isset($headers[$key])) { // Exact match
+            return $headers[$key];
         }
 
         $value = Arr::get($headers, $key);
@@ -564,6 +587,17 @@ class Request
 
     }
 
+    /*
+     * Cached client IP, reused only while every $_SERVER value read by resolveIp is unchanged.
+     * This keeps results correct when the superglobals change (tests, long-running worker processes).
+     * When resolveIp reads a new value, add it to the key in getIp.
+     */
+
+    /** @var array<mixed>|null */
+    private static ?array $ip_key = NULL;
+
+    private static ?string $ip = NULL;
+
     /**
      * Returns the most probable IP of client with optional default value.
      *
@@ -571,6 +605,35 @@ class Request
      * @return string
      */
     public static function getIp(string $default = ''): string
+    {
+
+        $server = self::getServerParams();
+
+        $key = [
+            $server['HTTP_CLIENT_IP'] ?? NULL,
+            $server['HTTP_X_FORWARDED_FOR'] ?? NULL,
+            $server['HTTP_X_FORWARDED'] ?? NULL,
+            $server['HTTP_X_CLUSTER_CLIENT_IP'] ?? NULL,
+            $server['HTTP_FORWARDED_FOR'] ?? NULL,
+            $server['HTTP_FORWARDED'] ?? NULL,
+            $server['REMOTE_ADDR'] ?? NULL,
+        ];
+
+        if ($key !== self::$ip_key) {
+            self::$ip_key = $key;
+            self::$ip = self::resolveIp();
+        }
+
+        return self::$ip ?? $default;
+
+    }
+
+    /**
+     * Resolves the client IP, or NULL if none detected.
+     *
+     * @return string|null
+     */
+    private static function resolveIp(): ?string
     {
 
         $ip_keys = [
@@ -611,7 +674,7 @@ class Request
 
         }
 
-        return $default;
+        return NULL;
 
     }
 
@@ -734,6 +797,18 @@ class Request
     public const PART_URL = 'url';
     public const PART_FULL_URL = 'full_url';
 
+    /*
+     * Cached request parts, reused only while every input read by buildRequestParts is unchanged.
+     * This keeps results correct when the superglobals change (tests, long-running worker processes).
+     * When buildRequestParts (or a method it calls) reads a new value, add it to the key in getRequestParts.
+     */
+
+    /** @var array<mixed>|null */
+    private static ?array $request_parts_key = NULL;
+
+    /** @var array{method: string, protocol: string, host: string, path: string, query_string: string, query: array<mixed>, url: string, full_url: string}|null */
+    private static ?array $request_parts = NULL;
+
     /**
      * Returns an array containing all the parts of the client's request.
      *
@@ -742,6 +817,36 @@ class Request
      * @return array{method: string, protocol: string, host: string, path: string, query_string: string, query: array<mixed>, url: string, full_url: string}
      */
     public static function getRequestParts(): array
+    {
+
+        $server = self::getServerParams();
+
+        $key = [
+            $server['HTTPS'] ?? NULL, // isHttps
+            $server['SERVER_PORT'] ?? NULL, // isHttps
+            $server['HTTP_X_FORWARDED_PROTO'] ?? NULL, // isHttps
+            $server['HTTP_HOST'] ?? NULL, // getHost
+            $server['SERVER_NAME'] ?? NULL, // getHost
+            $server['REQUEST_URI'] ?? NULL,
+            $server['REQUEST_METHOD'] ?? NULL, // getMethod
+            self::getQueryParams(),
+        ];
+
+        if (NULL === self::$request_parts || $key !== self::$request_parts_key) {
+            self::$request_parts_key = $key;
+            self::$request_parts = self::buildRequestParts();
+        }
+
+        return self::$request_parts;
+
+    }
+
+    /**
+     * Builds the request parts returned by getRequestParts.
+     *
+     * @return array{method: string, protocol: string, host: string, path: string, query_string: string, query: array<mixed>, url: string, full_url: string}
+     */
+    private static function buildRequestParts(): array
     {
 
         $protocol = self::isHttps() ? 'https://' : 'http://';

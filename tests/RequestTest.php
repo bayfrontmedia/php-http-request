@@ -156,6 +156,42 @@ class RequestTest extends TestCase
 
     }
 
+    public function testHeaderLookupMatchesHeadersArray(): void
+    {
+
+        if (function_exists('getallheaders')) {
+            $this->markTestSkipped('getallheaders() is available');
+        }
+
+        $_SERVER = [
+            'HTTP_USER_AGENT' => 'UA',
+            'HTTP_X_CUSTOM_HEADER' => 'custom',
+            'CONTENT_TYPE' => 'application/json',
+            'CONTENT_LENGTH' => '10',
+            'REMOTE_ADDR' => '1.1.1.1',
+        ];
+
+        $headers = Request::getHeaders();
+
+        $keys = ['User-Agent', 'user-agent', 'USER-AGENT', 'X-Custom-Header', 'x-custom-header', 'Content-Type',
+            'content-type', 'Content-Length', 'Remote-Addr', 'User_Agent', 'user.agent', 'Missing', ''];
+
+        foreach ($keys as $key) {
+
+            $expected = 'default';
+
+            foreach ($headers as $name => $value) {
+                if (strcasecmp((string)$name, $key) === 0) {
+                    $expected = $value;
+                }
+            }
+
+            $this->assertSame($expected, Request::getHeader($key, 'default'), $key);
+
+        }
+
+    }
+
     public function testBody(): void
     {
         $this->assertSame('', Request::getBody());
@@ -225,6 +261,70 @@ class RequestTest extends TestCase
         $_SERVER['REMOTE_ADDR'] = '::1';
 
         $this->assertSame('localhost', Request::getIp());
+
+    }
+
+    /**
+     * @param array<mixed> $server
+     * @param array<mixed> $get
+     * @return string
+     */
+    private function urlFrom(array $server, array $get = []): string
+    {
+        $_SERVER = $server;
+        $_GET = $get;
+        return Request::getUrl(true);
+    }
+
+    public function testCachedRequestPartsFollowInputChanges(): void
+    {
+
+        $server = ['HTTP_HOST' => 'example.com', 'REQUEST_URI' => '/a'];
+
+        $this->assertSame('http://example.com/a', $this->urlFrom($server));
+        $this->assertSame('http://example.com/a', Request::getUrl(true)); // Cached
+
+        $this->assertSame('https://example.com/a', $this->urlFrom($server + ['HTTPS' => 'on']));
+        $this->assertSame('https://example.com/a', $this->urlFrom($server + ['SERVER_PORT' => '443']));
+        $this->assertSame('https://example.com/a', $this->urlFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'https']));
+        $this->assertSame('http://other.com/a', $this->urlFrom(['HTTP_HOST' => 'other.com'] + $server));
+        $this->assertSame('http://server.com/a', $this->urlFrom(['SERVER_NAME' => 'server.com', 'REQUEST_URI' => '/a']));
+        $this->assertSame('http://example.com/b', $this->urlFrom(['REQUEST_URI' => '/b'] + $server));
+        $this->assertSame('http://example.com/a?x=1', $this->urlFrom($server, ['x' => '1']));
+        $this->assertSame('http://example.com/a?x=2', $this->urlFrom($server, ['x' => '2']));
+
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+
+        $this->assertSame('PUT', Request::getRequestPart(Request::PART_METHOD));
+
+    }
+
+    /**
+     * @param array<mixed> $server
+     * @return string
+     */
+    private function ipFrom(array $server): string
+    {
+        $_SERVER = $server;
+        return Request::getIp('none');
+    }
+
+    public function testCachedIpFollowsInputChanges(): void
+    {
+
+        $this->assertSame('none', $this->ipFrom([]));
+        $this->assertSame('1.1.1.1', $this->ipFrom(['REMOTE_ADDR' => '1.1.1.1']));
+        $this->assertSame('1.1.1.1', Request::getIp()); // Cached
+
+        $keys = ['HTTP_CLIENT_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_FORWARDED', 'HTTP_X_CLUSTER_CLIENT_IP', 'HTTP_FORWARDED_FOR', 'HTTP_FORWARDED'];
+
+        foreach ($keys as $i => $key) {
+            $ip = '2.2.2.' . $i;
+            $this->assertSame($ip, $this->ipFrom([$key => $ip, 'REMOTE_ADDR' => '1.1.1.1']), $key);
+        }
+
+        $this->assertSame('none', $this->ipFrom([]));
+        $this->assertSame('other', Request::getIp('other')); // Default is not cached
 
     }
 

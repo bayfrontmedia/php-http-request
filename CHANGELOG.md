@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added unit tests, static analysis and GitHub Actions workflow.
 - Tested up to PHP v8.5.
 
+### Changed
+
+- Improved performance of `getHeader`, `getIp`, `getUrl`, `getRequest`, `getRequestParts` and `getRequestPart` 
+  by caching results while the request data they use is unchanged.
+
 ### Fixed
 
 - Fixed `getHeader` not finding headers whose name differs in case, and returning `NULL` 
