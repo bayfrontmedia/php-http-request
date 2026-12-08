@@ -44,5 +44,18 @@
     "psr-4": {
       "Bayfront\\HttpRequest\\": "src/"
     }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Bayfront\\HttpRequest\\Tests\\": "tests/"
+    }
+  },
+  "require-dev": {
+    "phpstan/phpstan": "^2.0",
+    "phpunit/phpunit": "^9.6"
+  },
+  "scripts": {
+    "analyse": "phpstan analyse",
+    "test": "phpunit"
   }
 }
