@@ -86,6 +86,7 @@ composer analyse
 - [getUserAgent](#getuseragent)
 - [getReferer](#getreferer)
 - [getHost](#gethost)
+- [setTrustedProxies](#settrustedproxies)
 - [getIp](#getip)
 - [isLocalhost](#islocalhost)
 - [isCli](#iscli)
@@ -1074,11 +1075,73 @@ echo Request::getHost();
 
 <hr />
 
+### setTrustedProxies
+
+**Description:**
+
+Set the proxies whose forwarded headers are trusted by [getIp](#getip) and [isHttps](#ishttps). 
+This also affects methods which use them, such as `isLocalhost`, `getRequestParts` and `getUrl`.
+
+This should be called once, before any of these methods are used.
+
+The proxy must set or overwrite `X-Forwarded-Proto`. Otherwise, a value sent by the client would be trusted.
+
+**Parameters:**
+
+- `$trusted_proxies` (array|null): Exact IP addresses or CIDR ranges (IPv4 or IPv6). 
+  Use an empty array if the application is not behind a proxy, so forwarded headers are never used. 
+  `NULL` restores the default behavior
+- `$ip_headers = ['X-Forwarded-For']` (array): Headers used to detect the client IP address, in order of priority. 
+  Only include headers which are set or appended to by your proxy. 
+  Include `Forwarded` to parse the standard header, which is then also preferred for the protocol
+
+**Returns:**
+
+- (void)
+
+**Throws:**
+
+- `InvalidArgumentException`: If a trusted proxy is not a valid IP address or CIDR range
+
+**Example:**
+
+```php
+use Bayfront\HttpRequest\Request;
+
+// Not behind a proxy
+
+Request::setTrustedProxies([]);
+
+// Behind a proxy
+
+Request::setTrustedProxies(['10.0.0.0/8']);
+
+// Behind a proxy which uses another header
+
+Request::setTrustedProxies(['10.0.0.0/8'], ['Forwarded']);
+```
+
+<hr />
+
 ### getIp
 
 **Description:**
 
 Returns the most probable IP of client with optional default value.
+
+**Security:** By default, forwarded headers are trusted from any client, so the IP address can be spoofed. 
+Do not use `getIp` or `isLocalhost` for security decisions (e.g. rate limiting or access control) 
+unless [setTrustedProxies](#settrustedproxies) has been called.
+
+Once trusted proxies are set:
+
+- Forwarded headers are only used when `REMOTE_ADDR` is a trusted proxy. Otherwise, `REMOTE_ADDR` is returned.
+- Forwarded addresses are read from right to left, and the first which is not a trusted proxy is returned.
+- If no header has a usable address, `REMOTE_ADDR` is returned. This includes when every address is a trusted proxy.
+- At most, the last 10 addresses of each header are evaluated.
+- Ports are removed, and IPv4-mapped IPv6 addresses are converted to IPv4.
+
+The IPv6 loopback address (`::1`) is always returned as `localhost`.
 
 **Parameters:**
 
@@ -1103,6 +1166,8 @@ echo Request::getIp();
 **Description:**
 
 Is the IP address a loopback address (`127.0.0.0/8`, `::1` or `localhost`).
+
+When using the client's IP address, see the security note for [getIp](#getip).
 
 **Parameters:**
 
@@ -1209,6 +1274,17 @@ if (Request::wantsJson()) {
 **Description:**
 
 Is connection HTTPS.
+
+**Security:** By default, `X-Forwarded-Proto` is trusted from any client, so the result can be spoofed. 
+This includes the protocol returned by `getRequestParts`, `getRequestPart`, `getRequest` and `getUrl`. 
+Do not use it for security decisions unless [setTrustedProxies](#settrustedproxies) has been called.
+
+Once trusted proxies are set:
+
+- `X-Forwarded-Proto` (or `Forwarded`, if enabled) is only used when `REMOTE_ADDR` is a trusted proxy.
+- If it has multiple values, the one from the same hop as the client's IP address is used.
+- A `SERVER_PORT` of `443` is no longer considered HTTPS, as some servers take it from the client's `Host` header. 
+  The server must set `HTTPS`.
 
 **Parameters:**
 
