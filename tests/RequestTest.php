@@ -3,6 +3,7 @@
 namespace Bayfront\HttpRequest\Tests;
 
 use Bayfront\HttpRequest\Request;
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class RequestTest extends TestCase
@@ -32,6 +33,8 @@ class RequestTest extends TestCase
         $_POST = [];
         $_COOKIE = [];
         $_FILES = [];
+
+        Request::setTrustedProxies(NULL);
 
     }
 
@@ -325,6 +328,210 @@ class RequestTest extends TestCase
 
         $this->assertSame('none', $this->ipFrom([]));
         $this->assertSame('other', Request::getIp('other')); // Default is not cached
+
+    }
+
+    public function testTrustedProxiesEmpty(): void
+    {
+
+        $server = ['HTTP_CLIENT_IP' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '2.2.2.2', 'REMOTE_ADDR' => '1.1.1.1'];
+
+        $this->assertSame('127.0.0.1', $this->ipFrom($server)); // Not set
+
+        Request::setTrustedProxies([]);
+
+        $this->assertSame('1.1.1.1', $this->ipFrom($server)); // Cached IP is cleared
+        $this->assertFalse(Request::isLocalhost());
+        $this->assertSame('localhost', $this->ipFrom(['REMOTE_ADDR' => '::1']));
+        $this->assertSame('none', $this->ipFrom(['HTTP_X_FORWARDED_FOR' => '2.2.2.2']));
+
+        Request::setTrustedProxies(NULL);
+
+        $this->assertSame('127.0.0.1', $this->ipFrom($server)); // Default behavior restored
+
+    }
+
+    public function testTrustedProxies(): void
+    {
+
+        Request::setTrustedProxies(['10.0.0.0/9', '192.0.2.1', '2001:db8::/33']);
+
+        $chains = [
+            '2.2.2.2' => '2.2.2.2',
+            '6.6.6.6, 2.2.2.2' => '2.2.2.2', // Spoofed by client
+            '6.6.6.6, 2.2.2.2, 192.0.2.1, 10.127.0.1' => '2.2.2.2',
+            '2.2.2.2, 10.128.0.1' => '10.128.0.1', // Outside of range
+            '2.2.2.2:4711' => '2.2.2.2',
+            '[2001:db9::1]:4711, 2001:db8::1' => '2001:db9::1',
+            '2.2.2.2, 2001:db8:8000::1' => '2001:db8:8000::1', // Outside of range
+            '::ffff:2.2.2.2' => '2.2.2.2',
+            '6.6.6.6, unknown' => '10.0.0.1',
+            '10.0.0.3, 10.0.0.2' => '10.0.0.1', // All trusted
+            '' => '10.0.0.1',
+            '2.2.2.2' . str_repeat(', 10.0.0.2', 9) => '2.2.2.2',
+            '2.2.2.2' . str_repeat(', 10.0.0.2', 10) => '10.0.0.1', // Too many hops
+        ];
+
+        foreach ($chains as $chain => $ip) {
+            $this->assertSame($ip, $this->ipFrom(['HTTP_X_FORWARDED_FOR' => $chain, 'REMOTE_ADDR' => '10.0.0.1']), $chain);
+        }
+
+        // Not from a trusted proxy
+
+        $this->assertSame('1.1.1.1', $this->ipFrom(['HTTP_X_FORWARDED_FOR' => '2.2.2.2', 'REMOTE_ADDR' => '1.1.1.1']));
+
+        // Header not enabled, or not a string
+
+        $this->assertSame('10.0.0.1', $this->ipFrom(['HTTP_CLIENT_IP' => '2.2.2.2', 'REMOTE_ADDR' => '10.0.0.1']));
+        $this->assertSame('10.0.0.1', $this->ipFrom(['HTTP_X_FORWARDED_FOR' => ['2.2.2.2'], 'REMOTE_ADDR' => '10.0.0.1']));
+
+    }
+
+    public function testTrustedProxiesHeaders(): void
+    {
+
+        Request::setTrustedProxies(['10.0.0.0/8'], ['Forwarded', 'HTTP_CF_CONNECTING_IP']);
+
+        $server = ['REMOTE_ADDR' => '10.0.0.1'];
+
+        $forwarded = [
+            'for=2.2.2.2;proto=https' => '2.2.2.2',
+            'for=6.6.6.6, proto=https;For="2.2.2.2:4711", for=10.0.0.2' => '2.2.2.2',
+            'for="[2001:db8::1]:4711"' => '2001:db8::1',
+            'for=6.6.6.6, for=_hidden' => '10.0.0.1',
+            'for=6.6.6.6, proto=https' => '10.0.0.1',
+        ];
+
+        foreach ($forwarded as $header => $ip) {
+            $this->assertSame($ip, $this->ipFrom($server + ['HTTP_FORWARDED' => $header]), $header);
+        }
+
+        $this->assertSame('3.3.3.3', $this->ipFrom($server + ['HTTP_CF_CONNECTING_IP' => '3.3.3.3']));
+        $this->assertSame('4.4.4.4', $this->ipFrom($server + ['HTTP_CF_CONNECTING_IP' => '4.4.4.4'])); // Not cached
+        $this->assertSame('3.3.3.3', $this->ipFrom($server + ['HTTP_FORWARDED' => 'for=unknown', 'HTTP_CF_CONNECTING_IP' => '3.3.3.3']));
+
+    }
+
+    /**
+     * @param array<mixed> $server
+     * @return bool
+     */
+    private function httpsFrom(array $server): bool
+    {
+
+        $_SERVER = $server;
+
+        $https = Request::isHttps();
+
+        // Cached request parts must always agree
+
+        $this->assertSame($https ? 'https://' : 'http://', Request::getRequestPart(Request::PART_PROTOCOL));
+
+        return $https;
+
+    }
+
+    public function testTrustedProxiesEmptyIsHttps(): void
+    {
+
+        $server = ['HTTP_X_FORWARDED_PROTO' => 'https', 'REMOTE_ADDR' => '1.1.1.1'];
+
+        $this->assertTrue($this->httpsFrom($server)); // Not set
+
+        Request::setTrustedProxies([]);
+
+        $this->assertFalse($this->httpsFrom($server)); // Cached request parts are cleared
+        $this->assertFalse($this->httpsFrom(['SERVER_PORT' => '443']));
+        $this->assertFalse($this->httpsFrom(['HTTPS' => 'off']));
+        $this->assertTrue($this->httpsFrom(['HTTPS' => 'on']));
+
+        Request::setTrustedProxies(NULL);
+
+        $this->assertTrue($this->httpsFrom($server)); // Default behavior restored
+
+    }
+
+    public function testTrustedProxiesIsHttps(): void
+    {
+
+        Request::setTrustedProxies(['10.0.0.0/8']);
+
+        $proto = ['HTTP_X_FORWARDED_PROTO' => 'https'];
+        $server = ['REMOTE_ADDR' => '10.0.0.1'];
+
+        $this->assertFalse($this->httpsFrom($server));
+        $this->assertTrue($this->httpsFrom($server + $proto));
+        $this->assertFalse($this->httpsFrom(['REMOTE_ADDR' => '1.1.1.1'] + $proto)); // Not from a trusted proxy
+        $this->assertFalse($this->httpsFrom($proto));
+        $this->assertTrue($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'HTTPS']));
+        $this->assertFalse($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'http']));
+        $this->assertFalse($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => ['https']]));
+        $this->assertFalse($this->httpsFrom($server + ['HTTP_FORWARDED' => 'for=2.2.2.2;proto=https'])); // Not enabled
+
+        // Multiple values use the same hop as the client
+
+        $server['HTTP_X_FORWARDED_FOR'] = '2.2.2.2, 10.0.0.2';
+
+        $this->assertTrue($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'https, http']));
+        $this->assertFalse($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'http, https']));
+        $this->assertFalse($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'https, http, http'])); // Spoofed by client
+        $this->assertTrue($this->httpsFrom($server + $proto));
+
+        // Only X-Forwarded-For differs
+
+        $server['HTTP_X_FORWARDED_FOR'] = '6.6.6.6, 2.2.2.2';
+
+        $this->assertFalse($this->httpsFrom($server + ['HTTP_X_FORWARDED_PROTO' => 'https, http']));
+
+    }
+
+    public function testTrustedProxiesForwardedIsHttps(): void
+    {
+
+        Request::setTrustedProxies(['10.0.0.0/8'], ['Forwarded']);
+
+        $server = ['REMOTE_ADDR' => '10.0.0.1'];
+
+        $forwarded = [
+            'for=2.2.2.2;proto=https' => true,
+            'for=2.2.2.2;proto=http' => false,
+            'for=2.2.2.2;proto="HTTPS", for=10.0.0.2;proto=http' => true,
+            'for=6.6.6.6;proto=https, for=2.2.2.2;proto=http' => false, // Spoofed by client
+            'for=10.0.0.3;proto=https, for=10.0.0.2;proto=http' => true, // All trusted
+            'for=2.2.2.2' => false,
+            '' => false,
+        ];
+
+        foreach ($forwarded as $header => $https) {
+            $this->assertSame($https, $this->httpsFrom($server + ['HTTP_FORWARDED' => $header]), $header);
+        }
+
+        $proto = ['HTTP_X_FORWARDED_PROTO' => 'https'];
+
+        $this->assertTrue($this->httpsFrom($server + $proto + ['HTTP_FORWARDED' => 'for=2.2.2.2'])); // Fallback
+        $this->assertFalse($this->httpsFrom($server + $proto + ['HTTP_FORWARDED' => 'for=2.2.2.2;proto=http']));
+
+    }
+
+    public function testTrustedProxiesInvalid(): void
+    {
+
+        Request::setTrustedProxies([]);
+
+        foreach (['', '*', 'example.com', '10.0.0.0/33', '10.0.0.0/', '10.0.0.0/-1', '::1/129'] as $proxy) {
+
+            try {
+                Request::setTrustedProxies([$proxy]);
+                $this->fail('No exception thrown for: ' . $proxy);
+            } catch (InvalidArgumentException $e) {
+                $this->assertSame('Invalid trusted proxy: ' . $proxy, $e->getMessage());
+            }
+
+        }
+
+        // Previous settings are kept
+
+        $this->assertSame('1.1.1.1', $this->ipFrom(['HTTP_CLIENT_IP' => '2.2.2.2', 'REMOTE_ADDR' => '1.1.1.1']));
 
     }
 

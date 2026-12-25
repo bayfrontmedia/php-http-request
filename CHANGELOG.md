@@ -12,6 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities
 
+## [3.3.0] - 2026.12.25
+
+### Added
+
+- Added `setTrustedProxies` method.
+
+### Security
+
+- `getIp`, `isLocalhost` and `isHttps` trust forwarded headers from any client by default, 
+  allowing the IP address and protocol (including in `getUrl` and `getRequestParts`) to be spoofed. 
+  Use `setTrustedProxies` to prevent this. The default behavior is unchanged.
+
 ## [3.2.0] - 2026.12.07
 
 ### Added
