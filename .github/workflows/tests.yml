@@ -23,6 +23,12 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
-      - run: composer update --no-interaction --no-progress --prefer-dist
+      - name: Install dependencies (retry if downloads are rate limited)
+        run: |
+          for delay in 0 30 60 120; do
+            sleep "$delay"
+            composer update --no-interaction --no-progress --prefer-dist && exit 0
+          done
+          exit 1
       - run: composer analyse
       - run: composer test
